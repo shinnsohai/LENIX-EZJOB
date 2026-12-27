@@ -10,7 +10,7 @@ const Spinner: React.FC<{ size?: 'sm' | 'md' | 'lg'; label?: string }> = ({ size
 
     return (
         <div className="flex justify-center items-center" role="status" aria-label={label}>
-            <div className={`${sizeClasses[size]} animate-spin rounded-full border-4 border-solid border-emerald-500 border-t-transparent`}></div>
+            <div className={`${sizeClasses[size]} animate-spin rounded-full border-4 border-solid border-primary border-t-transparent`}></div>
             <span className="sr-only">{label}</span>
         </div>
     );

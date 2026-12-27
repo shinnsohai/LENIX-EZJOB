@@ -82,7 +82,7 @@ const WipeReveal: React.FC<{ children: React.ReactNode; className?: string }> = 
     return (
         <div
             ref={ref}
-            className={`transition-[clip-path] duration-[900ms] ease-out ${className}`}
+            className={`transition-[clip-path] [transition-duration:900ms] ease-out ${className}`}
             style={{ clipPath: revealed ? 'inset(0 0 0 0)' : 'inset(0 100% 0 0)' }}
         >
             {children}
@@ -692,7 +692,7 @@ const HighVelocityRolesSection = () => {
     const [featured, ...rest] = sampleRoles;
 
     return (
-        <section className="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full transition-colors duration-300">
+        <section className="overflow-hidden py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full transition-colors duration-300">
             <div
                 ref={ref}
                 className={`flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10 transition-all duration-700 ease-out ${

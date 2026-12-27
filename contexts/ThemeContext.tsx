@@ -18,11 +18,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (storedTheme === 'light' || storedTheme === 'dark') {
             return storedTheme;
         }
-        // First visit, no stored preference — respect the OS/browser setting
-        // instead of always forcing dark.
-        if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-            return 'dark';
-        }
+        // Light by default whatever the device setting: it reads better outdoors.
         return 'light';
     });
 
@@ -31,13 +27,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (theme === 'dark') {
             root.classList.add('dark');
             root.classList.remove('light');
-            document.body.style.backgroundColor = '#020617';
-            document.body.style.color = '#f8fafc';
         } else {
             root.classList.remove('dark');
             root.classList.add('light');
-            document.body.style.backgroundColor = '#ffffff';
-            document.body.style.color = '#0f172a';
         }
         localStorage.setItem('lenix_theme', theme);
     }, [theme]);

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
+import { AuthCard, FormError, FormField } from '../components/FormField';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { UserRole } from '../types';
@@ -10,34 +12,6 @@ const DASHBOARD: Record<UserRole, string> = {
     [UserRole.EMPLOYER]: '/employer/dashboard',
     [UserRole.WORKER]: '/worker/dashboard',
 };
-
-const Card: React.FC<{ title: string; text: string; children?: React.ReactNode }> = ({ title, text, children }) => (
-    <div className="min-h-[70vh] flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-4 py-12">
-        <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-7 sm:p-9 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-            <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">{title}</h1>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{text}</p>
-            {children}
-        </div>
-    </div>
-);
-
-const Field: React.FC<{ id: string; label: string } & React.InputHTMLAttributes<HTMLInputElement>> = ({ id, label, ...input }) => (
-    <div>
-        <label htmlFor={id} className="block text-sm font-semibold text-slate-700 dark:text-slate-300">{label}</label>
-        <input
-            id={id}
-            required
-            {...input}
-            className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-        />
-    </div>
-);
-
-const ErrorText: React.FC<{ children: string }> = ({ children }) => (
-    <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300">{children}</p>
-);
-
-const buttonClass = 'block w-full rounded-xl bg-blue-600 px-4 py-3.5 text-center text-base font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-50';
 
 export const ForgotPasswordPage: React.FC = () => {
     const { requestPasswordReset } = useAuth();
@@ -65,21 +39,21 @@ export const ForgotPasswordPage: React.FC = () => {
 
     if (sent) {
         return (
-            <Card title="Check your email" text={`If ${email.trim()} has an EZJOB account, we've sent a link to set a new password. It may take a few minutes, and it might be in your spam folder.`}>
-                <Link to="/login" className={`${buttonClass} mt-6`}>Back to sign in</Link>
-            </Card>
+            <AuthCard title="Check your email" text={`If ${email.trim()} has an EZJOB account, we've sent a link to set a new password. It may take a few minutes, and it might be in your spam folder.`}>
+                <Button asChild size="lg" className="mt-6 w-full"><Link to="/login">Back to sign in</Link></Button>
+            </AuthCard>
         );
     }
 
     return (
-        <Card title="Forgot your password?" text="Enter your account email and we'll send you a link to set a new one.">
-            <form onSubmit={submit} className="mt-6 space-y-4">
-                <Field id="reset-email" label="Email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} />
-                {error && <ErrorText>{error}</ErrorText>}
-                <button type="submit" disabled={busy} className={buttonClass}>{busy ? 'Sending…' : 'Send link'}</button>
+        <AuthCard title="Forgot your password?" text="Enter your account email and we'll send you a link to set a new one.">
+            <form onSubmit={submit} className="mt-6 space-y-5">
+                <FormField id="reset-email" label="Email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} />
+                {error && <FormError>{error}</FormError>}
+                <Button type="submit" disabled={busy} size="lg" className="w-full">{busy ? 'Sending…' : 'Send link'}</Button>
             </form>
-            <Link to="/login" className="mt-5 block text-center text-sm font-semibold text-cyan-700 hover:underline dark:text-cyan-400">Back to sign in</Link>
-        </Card>
+            <Button asChild variant="link" className="mt-3 w-full"><Link to="/login">Back to sign in</Link></Button>
+        </AuthCard>
     );
 };
 
@@ -96,9 +70,9 @@ export const ResetPasswordPage: React.FC = () => {
 
     if (!user) {
         return (
-            <Card title="This link has expired" text="Password links work once and only for a short time. Ask for a new one and use the latest email.">
-                <Link to="/forgot-password" className={`${buttonClass} mt-6`}>Send a new link</Link>
-            </Card>
+            <AuthCard title="This link has expired" text="Password links work once and only for a short time. Ask for a new one and use the latest email.">
+                <Button asChild size="lg" className="mt-6 w-full"><Link to="/forgot-password">Send a new link</Link></Button>
+            </AuthCard>
         );
     }
 
@@ -126,13 +100,13 @@ export const ResetPasswordPage: React.FC = () => {
     };
 
     return (
-        <Card title="Set a new password" text={`For ${user.identifier}. Any other devices will be signed out.`}>
-            <form onSubmit={submit} className="mt-6 space-y-4">
-                <Field id="new-password" label={`New password (at least ${MIN_PASSWORD_LENGTH} characters)`} type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
-                <Field id="confirm-password" label="Type it again" type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} />
-                {error && <ErrorText>{error}</ErrorText>}
-                <button type="submit" disabled={busy} className={buttonClass}>{busy ? 'Saving…' : 'Save new password'}</button>
+        <AuthCard title="Set a new password" text={`For ${user.identifier}. Any other devices will be signed out.`}>
+            <form onSubmit={submit} className="mt-6 space-y-5">
+                <FormField id="new-password" label="New password" hint={`At least ${MIN_PASSWORD_LENGTH} characters`} type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+                <FormField id="confirm-password" label="Type it again" type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} />
+                {error && <FormError>{error}</FormError>}
+                <Button type="submit" disabled={busy} size="lg" className="w-full">{busy ? 'Saving…' : 'Save new password'}</Button>
             </form>
-        </Card>
+        </AuthCard>
     );
 };

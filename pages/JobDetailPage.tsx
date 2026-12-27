@@ -1,45 +1,51 @@
-
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { getJobById, getEmployerProfile, getWorkerApplications, createApplication, getWorkerProfile, saveWorkerProfile } from '../services/db';
+import { ArrowLeft, Building2, Bus, Check, CheckCircle2, Clock, Gift, Home, Languages, MapPin, MessageCircle, Plus, Users, Wallet } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { useApply } from '../components/useApply';
+import { getJobById, getEmployerProfile, getWorkerApplications, getWorkerProfile, saveWorkerProfile } from '../services/db';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { useLocale } from '../contexts/LocaleContext';
 import Spinner from '../components/Spinner';
-import { MapPin, DollarSign, Briefcase, Calendar, Building2, ArrowLeft, CheckCircle, Clock, Bus, Home, MessageCircle, Gift, Languages, Users, Plus, Check } from 'lucide-react';
 import { UserRole } from '../types';
 import type { Job, WorkerProfile, EmployerProfile } from '../types';
 import { formatSalaryRange, isSalaryDisclosed } from '../data/currencies';
-import { TRANSLATION_LANGUAGES, languageLabel } from '../data/languages';
-import { useLocale } from '../contexts/LocaleContext';
 import { flattenWorkerSkills, computeSkillMatch } from '../utils/jobMatch';
+import { localizeJob } from '../utils/jobText';
+
+const Fact: React.FC<{ icon: React.ElementType; children: React.ReactNode }> = ({ icon: Icon, children }) => (
+    <li className="flex items-start gap-3">
+        <Icon size={20} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="min-w-0">{children}</span>
+    </li>
+);
 
 export default function JobDetailPage() {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const { user } = useAuth();
     const { showToast } = useToast();
-    const { t } = useLocale();
+    const { t, locale } = useLocale();
     const [job, setJob] = useState<Job | null>(null);
     // The job's own employer_name/logo are a snapshot taken at posting time
     // (see EmployerDashboard's handleCreateJob) — this is the live company
-    // profile, fetched by the same employer_id the "View Company" link
-    // navigates to, so the name shown here never drifts from that page.
+    // profile, fetched by the same employer_id the company link navigates to,
+    // so the name shown here never drifts from that page.
     const [employerProfile, setEmployerProfile] = useState<EmployerProfile | null>(null);
     const [loading, setLoading] = useState(true);
-    const [applying, setApplying] = useState(false);
     const [hasApplied, setHasApplied] = useState(false);
-    // Worker-only: powers the "Your Skill Match" panel below (see
-    // utils/jobMatch.ts for the keyword-overlap algorithm).
+    const [justApplied, setJustApplied] = useState(false);
+    // Worker-only: powers the skill match (see utils/jobMatch.ts).
     const [workerProfile, setWorkerProfile] = useState<WorkerProfile | null>(null);
     const [addingSkill, setAddingSkill] = useState<string | null>(null);
-    // Qualifying questions act as a lightweight screening checklist in place
-    // of a cover letter — candidates confirm each one before applying.
-    const [confirmedQuestions, setConfirmedQuestions] = useState<Set<number>>(new Set());
-    // 'en' = the job's own base-language fields. Anything else reads from
-    // job.translations, populated offline via the employer's CSV export/
-    // import round-trip (never generated in-app) — falling back per-field
-    // to the base content when a translation is missing or incomplete.
-    const [locale, setLocale] = useState<string>('en');
+    const [showEnglish, setShowEnglish] = useState(false);
+    const { apply, openWhatsApp, applyingId, applyDialog } = useApply(() => {
+        setHasApplied(true);
+        setJustApplied(true);
+    });
 
     const fetchJob = useCallback(async () => {
         if (!id) return;
@@ -59,8 +65,7 @@ export default function JobDetailPage() {
                 console.error("Job not found");
             }
 
-            const alreadyApplied = applications.some(app => app.job_id === id && app.status !== 'Withdrawn');
-            setHasApplied(alreadyApplied);
+            setHasApplied(applications.some(app => app.job_id === id && app.status !== 'Withdrawn'));
             setWorkerProfile(profile);
         } catch (error) {
             console.error("Error fetching job:", error);
@@ -72,37 +77,6 @@ export default function JobDetailPage() {
     useEffect(() => {
         fetchJob();
     }, [fetchJob]);
-
-    const handleApply = async () => {
-        if (!job) return;
-
-        if (!user) {
-            navigate('/login');
-            return;
-        }
-
-        if (user.role !== UserRole.WORKER) {
-            showToast(t('jobSearch.notifyEmployerCannotApply'), 'error');
-            return;
-        }
-
-        setApplying(true);
-        try {
-            await createApplication(job, user.id);
-            setHasApplied(true);
-        } catch (error: any) {
-            console.error("Error applying to job:", error);
-            showToast(error.message || t('jobDetail.applyFailed'), 'error');
-        } finally {
-            setApplying(false);
-        }
-    };
-
-    const handleViewCompany = () => {
-        if (job?.employer_id) {
-            navigate(`/employer/profile/${job.employer_id}`);
-        }
-    };
 
     // Adds a missing-but-required skill as a tag under the worker's primary
     // skill (or their first skill if none is flagged primary). Only offered
@@ -128,360 +102,211 @@ export default function JobDetailPage() {
         }
     };
 
-    const toggleQuestion = (index: number) => {
-        setConfirmedQuestions(prev => {
-            const next = new Set(prev);
-            if (next.has(index)) next.delete(index); else next.add(index);
-            return next;
-        });
-    };
-
-    // Only offer languages that actually have a translation on file for this
-    // job — an empty switcher option that falls straight back to English
-    // isn't a real choice.
-    const availableLanguages = TRANSLATION_LANGUAGES.filter(l => job?.translations?.[l.code]);
-    const jobT = locale !== 'en' ? job?.translations?.[locale] : undefined;
-    const displayJob = job ? {
-        title: jobT?.title || job.title,
-        description: jobT?.description || job.description,
-        required_skills: jobT?.required_skills?.length ? jobT.required_skills : job.required_skills,
-        shift_schedule: jobT?.shift_schedule || job.shift_schedule,
-        perks: jobT?.perks || job.perks,
-        qualifying_questions: jobT?.qualifying_questions?.length ? jobT.qualifying_questions : job.qualifying_questions,
-    } : null;
-
-    const questions = displayJob?.qualifying_questions ?? [];
-    const allQuestionsConfirmed = questions.length === 0 || confirmedQuestions.size === questions.length;
-
-    const isWorkerViewer = user?.role === UserRole.WORKER;
-    const skillMatch = isWorkerViewer
-        ? computeSkillMatch(displayJob?.required_skills, flattenWorkerSkills(workerProfile))
-        : null;
-
-    const whatsappHref = job?.whatsapp_number
-        ? `https://wa.me/${job.whatsapp_number.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
-              `Hi, I'd like to apply for the ${job.title} position${job.employer_name ? ` at ${job.employer_name}` : ''}.`
-          )}`
-        : null;
-
     if (loading) {
         return (
-            <div className="flex justify-center items-center min-h-screen">
+            <div className="flex min-h-[60vh] items-center justify-center">
                 <Spinner size="lg" />
             </div>
         );
     }
 
-    if (!job || !displayJob) {
+    if (!job) {
         return (
-            <div className="container mx-auto px-4 py-8">
-                <div className="text-center">
-                    <h2 className="text-2xl font-bold text-slate-800">{t('jobDetail.jobNotFound')}</h2>
-                    <button
-                        onClick={() => navigate('/jobs')}
-                        className="mt-4 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700"
-                    >
-                        {t('jobDetail.backToJobs')}
-                    </button>
-                </div>
+            <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
+                <h1 className="text-2xl font-bold">{t('jobDetail.jobNotFound')}</h1>
+                <Button onClick={() => navigate('/jobs')}>{t('jobDetail.backToJobs')}</Button>
             </div>
         );
     }
 
+    const text = localizeJob(job, showEnglish ? 'en' : locale);
+    const hasTranslation = localizeJob(job, locale).isTranslated;
+    const isWorkerViewer = user?.role === UserRole.WORKER;
+    const hasSkills = !!workerProfile?.skills?.length;
+    const skillMatch = isWorkerViewer ? computeSkillMatch(text.required_skills, flattenWorkerSkills(workerProfile)) : null;
+    const companyName = employerProfile?.company_name || job.employer_name;
+    const openPositions = job.available_positions;
+
+    const whatsappHref = job.whatsapp_number
+        ? `https://wa.me/${job.whatsapp_number.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+              `Hi, I'd like to apply for the ${job.title} position${job.employer_name ? ` at ${job.employer_name}` : ''}.`
+          )}`
+        : null;
+
+    const actions = (
+        <div className="flex gap-2 lg:flex-col">
+            {hasApplied ? (
+                <p className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-success/10 px-4 font-semibold text-success lg:flex-none">
+                    <CheckCircle2 size={20} aria-hidden="true" /> {t('jobDetail.alreadyApplied')}
+                </p>
+            ) : (
+                <Button size="lg" className="flex-1 whitespace-normal leading-tight lg:flex-none" disabled={applyingId === job.id} onClick={() => apply(job)}>
+                    {applyingId === job.id ? t('jobSearch.submitting') : (
+                        <>
+                            <span className="sm:hidden">{t('jobSearch.applyNow')}</span>
+                            <span className="hidden sm:inline">{t('jobDetail.applyForPosition')}</span>
+                        </>
+                    )}
+                </Button>
+            )}
+            {whatsappHref && (
+                <Button
+                    variant="outline"
+                    size="lg"
+                    className="px-4"
+                    aria-label={t('jobDetail.whatsappToApply')}
+                    onClick={() => openWhatsApp(job, whatsappHref)}
+                >
+                    <MessageCircle aria-hidden="true" />
+                    <span className="sm:hidden">WhatsApp</span>
+                    <span className="hidden sm:inline">{t('jobDetail.whatsappToApply')}</span>
+                </Button>
+            )}
+        </div>
+    );
+
     return (
-        <div className="container mx-auto px-4 py-8">
-            {/* Back Button */}
-            <button
-                onClick={() => navigate(-1)}
-                className="flex items-center gap-2 text-slate-600 hover:text-slate-900 mb-6"
-            >
-                <ArrowLeft size={20} />
-                {t('jobDetail.back')}
-            </button>
+        <div className="bg-muted">
+            {applyDialog}
+            <div className="mx-auto max-w-5xl px-4 pt-4 sm:px-6 sm:pt-6 lg:pb-12">
+                <Button variant="ghost" className="-ml-3 mb-2 px-3 text-muted-foreground" onClick={() => navigate(-1)}>
+                    <ArrowLeft aria-hidden="true" /> {t('jobDetail.back')}
+                </Button>
 
-            <div className="max-w-4xl mx-auto">
-                {/* Job Header */}
-                <div className="bg-white rounded-xl shadow-lg p-8 mb-6">
-                    <div className="flex justify-between items-start mb-6 gap-4">
-                        <div className="flex-1">
-                            <button
-                                onClick={handleViewCompany}
-                                className="text-emerald-600 font-semibold hover:text-emerald-700 hover:underline text-lg mb-2 inline-flex items-center gap-2"
-                            >
-                                {employerProfile?.company_logo_url ? (
-                                    <img src={employerProfile.company_logo_url} alt="" className="h-6 w-6 rounded bg-white object-contain flex-shrink-0" />
-                                ) : (
-                                    <Building2 size={20} className="flex-shrink-0" />
-                                )}
-                                {employerProfile?.company_name || job.employer_name}
-                            </button>
-                            <h1 className="text-4xl font-bold text-slate-900 mb-4">{displayJob.title}</h1>
+                <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-6">
+                    <div className="space-y-4">
+                        {justApplied && (
+                            <Card className="border-success/40" role="status">
+                                <CardContent className="!p-5">
+                                    <h2 className="flex items-center gap-2 text-lg font-bold text-success">
+                                        <CheckCircle2 size={22} aria-hidden="true" /> {t('jobSearch.notifySuccess')}
+                                    </h2>
+                                    <p className="mt-1">{t('apply.nextStep')}</p>
+                                    <Button asChild variant="outline" className="mt-4 h-auto min-h-[2.75rem] whitespace-normal">
+                                        <Link to="/worker/dashboard">{t('apply.nextStepCta')}</Link>
+                                    </Button>
+                                </CardContent>
+                            </Card>
+                        )}
 
-                            <div className="flex flex-wrap gap-4 text-slate-600">
-                                <div className="flex items-center gap-2">
-                                    <MapPin size={18} />
-                                    <span>{job.location}, {job.country}</span>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <DollarSign size={18} />
-                                    <span>{isSalaryDisclosed(job.salary_min, job.salary_max) ? `${formatSalaryRange(job.salary_min, job.salary_max, job.country)} ${t('common.perYear')}` : t('common.salaryNotDisclosed')}</span>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <Briefcase size={18} />
-                                    <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full text-sm font-medium">
-                                        {job.status}
-                                    </span>
-                                </div>
-                                {job.available_positions !== undefined && (
-                                    <div className="flex items-center gap-2">
-                                        <Users size={18} />
-                                        <span>{t('jobDetail.positionsFilled', { filled: job.positions_filled ?? 0, total: job.available_positions })}</span>
-                                    </div>
-                                )}
-                                {displayJob.shift_schedule && (
-                                    <div className="flex items-center gap-2">
-                                        <Clock size={18} />
-                                        <span>{displayJob.shift_schedule}</span>
-                                    </div>
-                                )}
-                                {job.transport_provided && (
-                                    <div className="flex items-center gap-2">
-                                        <Bus size={18} />
-                                        <span>{job.transport_details || t('jobDetail.transportProvided')}</span>
-                                    </div>
-                                )}
-                                {job.accommodation_provided && (
-                                    <div className="flex items-center gap-2">
-                                        <Home size={18} />
-                                        <span>{job.accommodation_details || t('jobDetail.accommodationProvided')}</span>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
+                        <Card>
+                            <CardContent className="!p-5 sm:!p-6">
+                                <Link
+                                    to={`/employer/profile/${job.employer_id}`}
+                                    className="inline-flex min-h-[2.75rem] items-center gap-3 rounded-lg font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                    {employerProfile?.company_logo_url ? (
+                                        <img src={employerProfile.company_logo_url} alt="" className="h-11 w-11 shrink-0 rounded-lg border bg-white object-contain p-0.5" />
+                                    ) : (
+                                        <span className="grid h-11 w-11 shrink-0 place-content-center rounded-lg bg-accent text-accent-foreground">
+                                            <Building2 size={22} aria-hidden="true" />
+                                        </span>
+                                    )}
+                                    {companyName}
+                                </Link>
+                                <h1 className="mt-3 text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">{text.title}</h1>
 
-                        {/* Locale switcher — only shown when this job actually has a
-                            translation on file (see the async CSV workflow in
-                            EmployerDashboard). Falls back per-field to the base
-                            content, so a partial translation never blanks a field. */}
-                        {availableLanguages.length > 0 && (
-                            <div className="flex-shrink-0">
-                                <label htmlFor="job-locale" className="sr-only">{t('header.language')}</label>
-                                <div className="flex items-center gap-1.5 border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50">
-                                    <Languages size={16} className="text-slate-500 flex-shrink-0" aria-hidden="true" />
-                                    <select
-                                        id="job-locale"
-                                        value={locale}
-                                        onChange={e => setLocale(e.target.value)}
-                                        className="bg-transparent text-sm text-slate-700 focus:outline-none cursor-pointer"
-                                    >
-                                        <option value="en">English</option>
-                                        {availableLanguages.map(l => (
-                                            <option key={l.code} value={l.code}>{l.label}</option>
+                                {hasTranslation && (
+                                    <div className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+                                        <Languages size={16} aria-hidden="true" />
+                                        <span>{t('jobDetail.autoTranslated')}</span>
+                                        <Button variant="link" className="px-1" onClick={() => setShowEnglish(prev => !prev)}>
+                                            {showEnglish ? t('jobDetail.showTranslation') : t('jobDetail.showEnglish')}
+                                        </Button>
+                                    </div>
+                                )}
+
+                                <ul className="mt-5 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                                    <Fact icon={Wallet}>
+                                        <strong className="font-semibold">
+                                            {isSalaryDisclosed(job.salary_min, job.salary_max)
+                                                ? `${formatSalaryRange(job.salary_min, job.salary_max, job.country)} ${t('common.perYear')}`
+                                                : t('common.salaryNotDisclosed')}
+                                        </strong>
+                                    </Fact>
+                                    <Fact icon={MapPin}>{[job.location, job.country].filter(Boolean).join(', ')}</Fact>
+                                    {text.shift_schedule && <Fact icon={Clock}>{text.shift_schedule}</Fact>}
+                                    {openPositions !== undefined && (
+                                        <Fact icon={Users}>{t('jobDetail.positionsFilled', { filled: job.positions_filled ?? 0, total: openPositions })}</Fact>
+                                    )}
+                                    {job.transport_provided && <Fact icon={Bus}>{job.transport_details || t('jobDetail.transportProvided')}</Fact>}
+                                    {job.accommodation_provided && <Fact icon={Home}>{job.accommodation_details || t('jobDetail.accommodationProvided')}</Fact>}
+                                    {text.perks && <Fact icon={Gift}>{text.perks}</Fact>}
+                                </ul>
+                            </CardContent>
+                        </Card>
+
+                        <Card>
+                            <CardContent className="!p-5 sm:!p-6">
+                                <h2 className="text-lg font-bold">{t('jobDetail.jobDescription')}</h2>
+                                <p className="mt-3 max-w-prose whitespace-pre-wrap leading-relaxed">{text.description}</p>
+                            </CardContent>
+                        </Card>
+
+                        {text.required_skills.length > 0 && (
+                            <Card>
+                                <CardContent className="!p-5 sm:!p-6">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <h2 className="text-lg font-bold">{t('jobDetail.requiredSkills')}</h2>
+                                        {skillMatch && hasSkills && <Badge>{t('jobDetail.skillMatchPercent', { percent: skillMatch.percent })}</Badge>}
+                                    </div>
+
+                                    <ul className="mt-3 flex flex-wrap gap-2">
+                                        {(skillMatch && hasSkills ? skillMatch.matched : text.required_skills).map(skill => (
+                                            <li key={skill}>
+                                                <Badge variant={hasSkills ? 'success' : 'secondary'} className="gap-1.5 whitespace-normal px-3 py-1.5 text-sm">
+                                                    {hasSkills && <Check size={14} aria-hidden="true" />} {skill}
+                                                </Badge>
+                                            </li>
                                         ))}
-                                    </select>
-                                </div>
-                            </div>
-                        )}
-                    </div>
+                                    </ul>
 
-                    {/* Perks & Allowances */}
-                    {displayJob.perks && (
-                        <div className="flex items-start gap-2 mb-6 p-4 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">
-                            <Gift size={18} className="mt-0.5 flex-shrink-0" />
-                            <span className="text-sm font-medium">{displayJob.perks}</span>
-                        </div>
-                    )}
-
-                    {/* Qualifying Questions — confirm-to-apply checklist, replaces a cover letter */}
-                    {questions.length > 0 && (
-                        <div className="mb-6 p-4 bg-slate-50 border border-slate-200 rounded-lg">
-                            <h3 className="text-sm font-bold text-slate-900 mb-2">{t('jobDetail.beforeYouApply')}</h3>
-                            <div className="space-y-2">
-                                {questions.map((q, i) => (
-                                    <label key={i} className="flex items-start gap-2 text-sm text-slate-700 cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={confirmedQuestions.has(i)}
-                                            onChange={() => toggleQuestion(i)}
-                                            className="mt-0.5 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
-                                        />
-                                        <span>{q}</span>
-                                    </label>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Apply Button(s) */}
-                    <div className="flex flex-col sm:flex-row gap-3">
-                        <button
-                            onClick={handleApply}
-                            disabled={applying || hasApplied || !allQuestionsConfirmed}
-                            title={!allQuestionsConfirmed ? t('jobDetail.confirmToApply') : undefined}
-                            className={`flex-1 py-3 px-6 rounded-lg font-bold text-lg transition-colors ${hasApplied || !allQuestionsConfirmed
-                                    ? 'bg-gray-300 text-gray-600 cursor-not-allowed'
-                                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                }`}
-                        >
-                            {hasApplied ? (
-                                <>
-                                    <CheckCircle size={20} className="inline mr-2" />
-                                    {t('jobDetail.alreadyApplied')}
-                                </>
-                            ) : applying ? (
-                                t('jobSearch.submitting')
-                            ) : (
-                                t('jobDetail.applyForPosition')
-                            )}
-                        </button>
-                        {whatsappHref && (
-                            <a
-                                href={whatsappHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-disabled={!allQuestionsConfirmed}
-                                onClick={(e) => { if (!allQuestionsConfirmed) e.preventDefault(); }}
-                                className={`flex-1 py-3 px-6 rounded-lg font-bold text-lg transition-colors flex items-center justify-center gap-2 ${!allQuestionsConfirmed
-                                        ? 'bg-gray-200 text-gray-500 cursor-not-allowed pointer-events-none'
-                                        : 'bg-[#25D366] text-white hover:bg-[#1ebc59]'
-                                    }`}
-                            >
-                                <MessageCircle size={20} />
-                                {t('jobDetail.whatsappToApply')}
-                            </a>
-                        )}
-                    </div>
-                </div>
-
-                {/* Job Description */}
-                <div className="bg-white rounded-xl shadow-lg p-8 mb-6">
-                    <h2 className="text-2xl font-bold text-slate-900 mb-4">{t('jobDetail.jobDescription')}</h2>
-                    <div className="prose prose-slate max-w-none">
-                        <p className="text-slate-700 whitespace-pre-wrap leading-relaxed">{displayJob.description}</p>
-                    </div>
-                </div>
-
-                {/* Skill Match — worker-only "how well am I positioned" illustration.
-                    See utils/jobMatch.ts for the keyword-overlap algorithm behind it. */}
-                {isWorkerViewer && skillMatch && (
-                    <div className="bg-white rounded-xl shadow-lg p-8 mb-6">
-                        <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
-                            <h2 className="text-2xl font-bold text-slate-900">{t('jobDetail.skillMatchTitle')}</h2>
-                            <span className={`text-sm font-bold font-mono ${
-                                skillMatch.percent >= 70 ? 'text-emerald-600' : skillMatch.percent >= 40 ? 'text-amber-600' : 'text-slate-500'
-                            }`}>
-                                {t('jobDetail.skillMatchPercent', { percent: skillMatch.percent })}
-                            </span>
-                        </div>
-
-                        <div className="flex gap-1.5 mb-6" role="progressbar" aria-valuenow={skillMatch.percent} aria-valuemin={0} aria-valuemax={100}>
-                            {Array.from({ length: 10 }).map((_, i) => (
-                                <div
-                                    key={i}
-                                    className={`h-1.5 flex-1 rounded-full transition-colors ${
-                                        i < Math.round(skillMatch.percent / 10) ? 'bg-emerald-500' : 'bg-slate-200'
-                                    }`}
-                                />
-                            ))}
-                        </div>
-
-                        {skillMatch.missing.length === 0 ? (
-                            <p className="text-emerald-700 font-medium flex items-center gap-2">
-                                <Check size={18} /> {t('jobDetail.allSkillsMatched')}
-                            </p>
-                        ) : (
-                            <>
-                                <p className="text-sm font-semibold text-slate-700 mb-3">{t('jobDetail.addTheseSkills')}</p>
-                                <div className="flex flex-wrap gap-2">
-                                    {skillMatch.missing.map(skill => (
-                                        <button
-                                            key={skill}
-                                            type="button"
-                                            onClick={() => handleAddSkill(skill)}
-                                            disabled={!workerProfile?.skills?.length || addingSkill === skill}
-                                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border-2 border-emerald-300 text-emerald-700 font-medium text-sm hover:bg-emerald-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                                        >
-                                            <Plus size={14} className={addingSkill === skill ? 'animate-spin' : ''} />
-                                            {skill}
-                                        </button>
+                                    {skillMatch && hasSkills && (skillMatch.missing.length === 0 ? (
+                                        <p className="mt-4 font-medium text-success">{t('jobDetail.allSkillsMatched')}</p>
+                                    ) : (
+                                        <>
+                                            <p className="mt-5 text-sm font-medium text-muted-foreground">{t('jobDetail.addTheseSkills')}</p>
+                                            <div className="mt-2 flex flex-wrap gap-2">
+                                                {skillMatch.missing.map(skill => (
+                                                    <Button
+                                                        key={skill}
+                                                        variant="outline"
+                                                        className="h-auto min-h-[2.75rem] whitespace-normal rounded-full px-4 text-left"
+                                                        disabled={addingSkill !== null}
+                                                        onClick={() => handleAddSkill(skill)}
+                                                    >
+                                                        <Plus className={addingSkill === skill ? 'animate-spin' : ''} aria-hidden="true" /> {skill}
+                                                    </Button>
+                                                ))}
+                                            </div>
+                                        </>
                                     ))}
-                                </div>
-                                {!workerProfile?.skills?.length && (
-                                    <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-sm flex items-center justify-between gap-3 flex-wrap">
-                                        <span>{t('jobDetail.buildPassportPrompt')}</span>
-                                        <Link to="/worker/dashboard" className="font-bold whitespace-nowrap hover:underline">
-                                            {t('jobDetail.buildPassportCta')}
-                                        </Link>
-                                    </div>
-                                )}
-                            </>
+
+                                    {isWorkerViewer && !hasSkills && (
+                                        <div className="mt-5 rounded-xl bg-accent p-4 text-accent-foreground">
+                                            <p>{t('jobDetail.buildPassportPrompt')}</p>
+                                            <Link to="/worker/dashboard" className="mt-1 inline-flex min-h-[2.75rem] items-center font-bold underline-offset-4 hover:underline">
+                                                {t('jobDetail.buildPassportCta')}
+                                            </Link>
+                                        </div>
+                                    )}
+                                </CardContent>
+                            </Card>
                         )}
                     </div>
-                )}
 
-                {/* Required Skills */}
-                <div className="bg-white rounded-xl shadow-lg p-8">
-                    <h2 className="text-2xl font-bold text-slate-900 mb-4">{t('jobDetail.requiredSkills')}</h2>
-                    <div className="flex flex-wrap gap-3">
-                        {(displayJob.required_skills ?? []).map((skill, index) => {
-                            const isMatched = skillMatch?.matched.includes(skill);
-                            const isMissing = skillMatch?.missing.includes(skill);
-                            return (
-                            <span
-                                key={index}
-                                className={`px-4 py-2 rounded-full font-medium flex items-center gap-1.5 ${
-                                    isMissing
-                                        ? 'bg-slate-100 text-slate-600 border border-slate-300'
-                                        : 'bg-emerald-100 text-emerald-800'
-                                }`}
-                            >
-                                {isMatched && <Check size={14} />}
-                                {skill}
-                            </span>
-                            );
-                        })}
-                    </div>
+                    <Card className="sticky top-40 hidden lg:block">
+                        <CardContent className="space-y-3 !p-5">
+                            {actions}
+                            <p className="text-sm text-muted-foreground">{t('apply.whatEmployerSees')}</p>
+                        </CardContent>
+                    </Card>
                 </div>
+            </div>
 
-                {/* Apply Button (Bottom) */}
-                <div className="mt-8 flex flex-col sm:flex-row gap-3">
-                    <button
-                        onClick={handleApply}
-                        disabled={applying || hasApplied || !allQuestionsConfirmed}
-                        title={!allQuestionsConfirmed ? t('jobDetail.confirmToApply') : undefined}
-                        className={`flex-1 py-3 px-6 rounded-lg font-bold text-lg transition-colors ${hasApplied || !allQuestionsConfirmed
-                                ? 'bg-gray-300 text-gray-600 cursor-not-allowed'
-                                : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                            }`}
-                    >
-                        {hasApplied ? (
-                            <>
-                                <CheckCircle size={20} className="inline mr-2" />
-                                {t('jobDetail.alreadyApplied')}
-                            </>
-                        ) : applying ? (
-                            t('jobSearch.submitting')
-                        ) : (
-                            t('jobDetail.applyForPosition')
-                        )}
-                    </button>
-                    {whatsappHref && (
-                        <a
-                            href={whatsappHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-disabled={!allQuestionsConfirmed}
-                            onClick={(e) => { if (!allQuestionsConfirmed) e.preventDefault(); }}
-                            className={`flex-1 py-3 px-6 rounded-lg font-bold text-lg transition-colors flex items-center justify-center gap-2 ${!allQuestionsConfirmed
-                                    ? 'bg-gray-200 text-gray-500 cursor-not-allowed pointer-events-none'
-                                    : 'bg-[#25D366] text-white hover:bg-[#1ebc59]'
-                                }`}
-                        >
-                            <MessageCircle size={20} />
-                            {t('jobDetail.whatsappToApply')}
-                        </a>
-                    )}
-                </div>
+            {/* Phones and tablets: Apply stays under the thumb while reading. */}
+            <div className="sticky bottom-0 z-40 mt-4 border-t bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 lg:hidden">
+                {actions}
             </div>
         </div>
     );

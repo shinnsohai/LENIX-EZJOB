@@ -18,9 +18,7 @@ verify by inspecting a class name or a computed style, not a judgment call.
 - `.text-gradient-cyan-blue` — cyan → blue (90deg), the default single-accent headline treatment
 - `.text-gradient-magenta-orange` — magenta → orange (90deg), secondary/alternate emphasis only
 
-**Surface tokens** (Material-3-style, light mode): `surface #fcf8fa`, `surface-container-lowest #ffffff` through `surface-container-highest #e4e2e4`, `on-surface #1b1b1d`, `on-surface-variant #45464d`.
-
-**Dark mode surfaces**: `surface-dark #020617` (page background), `surface-card-dark #0f172a` (cards), `surface-container-dark #1e293b`. In practice the codebase mostly uses plain Tailwind `slate-950`/`slate-900`/`slate-800` for dark surfaces rather than these named tokens — both are in use; do not introduce a third dark-surface value.
+**Shared tokens** (shadcn/ui names, defined for light and dark in `index.css`): `background`, `foreground`, `card`, `muted`, `muted-foreground`, `accent`, `primary`, `destructive`, `success`, `border`, `input`, `ring`. New and rebuilt pages use only these (`bg-card`, `text-muted-foreground`…), never raw slate/gray/emerald classes. `primary` is the one accent for buttons, links and selected states; `success` (green) only means "it worked"; `destructive` only means "this removes something" or an error.
 
 **Glass utilities**: `.lenix-glass` (dark, `rgba(15,23,42,.85)` + 16px blur), `.lenix-glass-light` (light, `rgba(255,255,255,.85)` + 16px blur). Use for elevated panels over imagery/gradients only, not for plain content cards.
 
@@ -38,7 +36,7 @@ verify by inspecting a class name or a computed style, not a judgment call.
 ## Dark mode
 
 - Strategy: Tailwind `dark:` variant, driven by a `.dark` class on `<html>` (see `contexts/ThemeContext.tsx`), not `prefers-color-scheme` media queries directly in components.
-- **Every** component must carry explicit `dark:` classes for any non-inherited color/background/border it sets. A color class with no `dark:` counterpart sitting on the dark page shell is a system violation (this was the exact bug fixed in the worker-dashboard wizard pass — see git history).
+- Light is the default for new visitors, whatever the device setting. Shared tokens switch by themselves. Any component still using raw colours must carry explicit `dark:` classes for any non-inherited color/background/border it sets. A color class with no `dark:` counterpart sitting on the dark page shell is a system violation (this was the exact bug fixed in the worker-dashboard wizard pass — see git history).
 - No pure `#000000` or pure `#ffffff` as a dark-mode background; use the slate-950/900/800 or `surface-dark`/`surface-card-dark` scale.
 
 ## Motion
@@ -48,6 +46,13 @@ verify by inspecting a class name or a computed style, not a judgment call.
 - No JS animation library in the dependency tree (no Motion/Framer Motion, no GSAP) — animation is CSS-only or native `IntersectionObserver` (see `hooks/useInView.ts`, shared by `HomePage.tsx`, `ServicesPage.tsx`, and `SolutionsPage.tsx`). Adding an animation library is a system violation unless explicitly approved.
 - **Explicit, scoped exception — Services/Solutions illustration system.** `ServicesPage.tsx`/`SolutionsPage.tsx` use 9 additional CSS keyframes (`layer-shield-stamp`, `layer-toggle`, `layer-card-fan`, `layer-route-draw`, `layer-match-found`, `layer-zone-rise`, `layer-source-shrink`/`layer-split-document`, `layer-ring-draw`, `layer-badge-tick`, `layer-spark` — see the "Services / Solutions illustration system" comment block in `index.css`) to animate a commissioned set of AI-generated illustrations via the "layered sprite" technique (one static base image plus clip-path-isolated copies of the same image, each animated independently). This is still CSS-only/`IntersectionObserver`-only — no JS animation library — but it exceeds the "one approved keyframe" rule above. Approved for, and scoped strictly to, these two pages; still not permitted anywhere else without an equally explicit approval and doc update. Uses a blanket `@media (prefers-reduced-motion: reduce) { animation-delay: 0ms !important; animation-duration: 1ms !important; }` override (a different, equally valid pattern from `.animate-fade-in-up`'s "gate the keyframe definition itself" approach) rather than being forced into that exact alternate pattern.
 - **Explicit, scoped exception — company showcase page.** `components/company/CompanyHero.tsx` and `TalentMarquee.tsx` use the `motion` library (`motion/react`) for the hero entrance, the glowing company-name box, and the talent hover testimonial, plus one CSS keyframe (`company-marquee-right`, see its comment in `index.css`) for the infinite talent strip — both per the client's page spec. Scoped to that page; the page is lazy-loaded, so no other route pays for the library. Reduced motion: Motion's `useReducedMotion()` drops the entrance/glow/shimmer loops, and the marquee's keyframe is disabled (the strip scrolls by hand instead).
+
+## Components
+
+- Buttons, inputs, checkboxes, switches, badges, cards and dialogs come from `components/ui/` (shadcn/ui, Tailwind 3 "new-york" source, adapted). Add others from the same registry rather than hand-building them. Use `Dialog`/`AlertDialog`, never `window.confirm`.
+- Worker and public pages are designed for a phone first: tap targets at least 44px, inputs at least 16px text (smaller makes iPhones zoom), dialogs rise from the bottom edge, and the main action stays reachable at the bottom.
+- Supported phones are old: avoid `:has()`, `dvh` and container queries for anything a person needs to see or use.
+- Applying for a job always goes through `components/useApply.tsx`, so screening questions are never skipped.
 
 ## Layout primitives
 

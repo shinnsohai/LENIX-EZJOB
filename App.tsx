@@ -59,7 +59,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactElement; role: UserRole }>
 
     if (loading) {
         return (
-            <div className="min-h-screen flex justify-center items-center bg-slate-100 dark:bg-slate-950">
+            <div className="min-h-screen flex justify-center items-center bg-background">
                 <Spinner size="lg" />
             </div>
         );
@@ -89,14 +89,14 @@ function App() {
                     <SiteContentProvider>
                         <BrowserRouter>
                             <ScrollToTop />
-                            <div className="min-h-screen flex flex-col bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-300">
+                            <div className="min-h-screen flex flex-col bg-background text-foreground transition-colors duration-300">
                                 <Header />
                                 <main className="flex-grow">
                                     <Suspense fallback={<RouteFallback />}>
                                     <Routes>
                                         <Route path="/" element={<HomePage />} />
-                                        <Route path="/login" element={<AuthPage mode="login" />} />
-                                        <Route path="/register" element={<AuthPage mode="register" />} />
+                                        <Route path="/login" element={<AuthPage key="login" mode="login" />} />
+                                        <Route path="/register" element={<AuthPage key="register" mode="register" />} />
                                         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                                         <Route path="/reset-password" element={<ResetPasswordPage />} />
                                         <Route path="/jobs" element={<JobSearchPage />} />

@@ -1,8 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef, useImperativeHandle, forwardRef } from 'react';
 import type { Job } from '../types';
-import { getJobs, getWorkerApplications, createApplication, getWorkerProfile } from '../services/db';
+import { getJobs, getWorkerApplications, getWorkerProfile } from '../services/db';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useApply } from '../components/useApply';
 import Spinner from '../components/Spinner';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { useNavigate } from 'react-router-dom';
 import { UserRole } from '../types';
 import { Search, MapPin, DollarSign, Building2, CheckCircle2, Clock, Bus, Home, Users, LayoutGrid, Hand, X, Heart, Target, ChevronDown, Bookmark, BookmarkCheck } from 'lucide-react';
@@ -200,32 +204,19 @@ const JobCard: React.FC<{
                                 onClick={() => onToggleSave(job.id)}
                                 aria-label={isSaved ? t('jobSearch.unsaveJobAria') : t('jobSearch.saveJobAria')}
                                 aria-pressed={isSaved}
-                                className="h-9 w-9 rounded-full border border-slate-200 dark:border-slate-700 flex items-center justify-center hover:border-cyan-400 dark:hover:border-cyan-600 transition-colors cursor-pointer"
+                                className="h-11 w-11 rounded-full border border-slate-200 dark:border-slate-700 flex items-center justify-center hover:border-cyan-400 dark:hover:border-cyan-600 transition-colors cursor-pointer"
                             >
                                 {isSaved ? <BookmarkCheck size={16} className="text-cyan-600 dark:text-cyan-400" /> : <Bookmark size={16} className="text-slate-400" />}
                             </button>
-                            <button
-                                onClick={() => onApply(job)}
-                                disabled={isApplying || hasApplied}
-                                className={`text-sm px-5 py-2 rounded-full font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer
-                                    ${hasApplied
-                                        ? 'bg-emerald-600 text-white cursor-default'
-                                        : isApplying
-                                            ? 'bg-slate-400 text-white cursor-wait'
-                                            : 'bg-blue-600 hover:bg-blue-700 text-white hover:shadow-md'
-                                    }`}
-                            >
-                                {hasApplied ? (
-                                    <>
-                                        <CheckCircle2 size={14} />
-                                        {t('jobSearch.applied')}
-                                    </>
-                                ) : isApplying ? (
-                                    t('jobSearch.submitting')
-                                ) : (
-                                    t('jobSearch.applyNow')
-                                )}
-                            </button>
+                            {hasApplied ? (
+                                <span className="inline-flex h-11 items-center gap-1.5 rounded-full bg-success/10 px-4 text-sm font-semibold text-success">
+                                    <CheckCircle2 size={16} aria-hidden="true" /> {t('jobSearch.applied')}
+                                </span>
+                            ) : (
+                                <Button className="rounded-full px-6" onClick={() => onApply(job)} disabled={isApplying}>
+                                    {isApplying ? t('jobSearch.submitting') : t('jobSearch.applyNow')}
+                                </Button>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -248,11 +239,11 @@ const FilterSelect: React.FC<{
             value={value}
             onChange={(e) => onChange(e.target.value)}
             aria-label={ariaLabel}
-            className="w-full appearance-none pl-3.5 pr-9 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500 cursor-pointer truncate"
+            className="w-full appearance-none pl-3 pr-7 h-11 bg-background border border-input rounded-xl text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/40 focus:border-ring cursor-pointer truncate"
         >
             {children}
         </select>
-        <ChevronDown size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+        <ChevronDown size={15} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
     </div>
 );
 
@@ -394,8 +385,8 @@ const SwipeJobCard = forwardRef<SwipeCardHandle, {
 
                 <div className="p-6 sm:p-7 flex-grow overflow-y-auto">
                     <div className="flex items-center justify-between gap-2 mb-3">
-                        <div className="flex items-center gap-1.5 text-xs font-mono text-slate-500 dark:text-slate-400">
-                            <Building2 size={13} />
+                        <div className="flex min-w-0 items-center gap-1.5 text-xs font-mono text-slate-500 dark:text-slate-400">
+                            <Building2 size={13} className="shrink-0" />
                             <span className="truncate">{job.employer_name}</span>
                         </div>
                         {matchPercent !== undefined && (
@@ -457,7 +448,7 @@ SwipeJobCard.displayName = 'SwipeJobCard';
 
 const SwipeJobDeck: React.FC<{
     jobs: Job[];
-    onApply: (job: Job) => void;
+    onApply: (job: Job) => Promise<boolean>;
     onViewJob: (jobId: string) => void;
     onSwitchToList: () => void;
     jobMatches?: Map<string, SkillMatchResult>;
@@ -465,6 +456,7 @@ const SwipeJobDeck: React.FC<{
     const { t } = useLocale();
     const [queue, setQueue] = useState<Job[]>(jobs);
     const topCardRef = useRef<SwipeCardHandle>(null);
+    const skippedIds = useRef(new Set<string>());
 
     // Re-seed the deck when the underlying *set* of candidate jobs actually
     // changes (new search term, category, fresh data from the server, or an
@@ -475,13 +467,20 @@ const SwipeJobDeck: React.FC<{
     // skip) on any unrelated parent re-render.
     const jobsKey = jobs.map(j => j.id).join(',');
     useEffect(() => {
-        setQueue(jobs);
+        setQueue(jobs.filter(job => !skippedIds.current.has(job.id)));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [jobsKey]);
 
     const handleSettled = (direction: 'left' | 'right', job: Job) => {
-        if (direction === 'right') onApply(job);
         setQueue(prev => prev.filter(j => j.id !== job.id));
+        if (direction === 'left') {
+            skippedIds.current.add(job.id);
+            return;
+        }
+        // Cancelled the questions, or it didn't go through: the card comes back.
+        onApply(job).then(sent => {
+            if (!sent) setQueue(prev => [job, ...prev.filter(j => j.id !== job.id)]);
+        });
     };
 
     const visible = queue.slice(0, 3);
@@ -550,6 +549,7 @@ const SwipeJobDeck: React.FC<{
 
 const JobSearchPage: React.FC = () => {
     const { user } = useAuth();
+    const { showToast } = useToast();
     const { t } = useLocale();
     const navigate = useNavigate();
     const [jobs, setJobs] = useState<Job[]>([]);
@@ -562,13 +562,15 @@ const JobSearchPage: React.FC = () => {
     const [salaryFilter, setSalaryFilter] = useState(0); // 0 = any salary
     const [countryFilter, setCountryFilter] = useState(''); // '' = any country
     const [benefitsFilter, setBenefitsFilter] = useState<'any' | 'transport' | 'housing' | 'both'>('any');
-    const [applyingId, setApplyingId] = useState<string | null>(null);
     const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
-    const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
     const [viewMode, setViewMode] = useState<'list' | 'swipe'>('list');
     // Illustrates "how well am I positioned" per job — see utils/jobMatch.ts.
     const [jobMatches, setJobMatches] = useState<Map<string, SkillMatchResult>>(new Map());
     const { savedIds, toggleSave } = useSavedJobs();
+    const { apply, applyingId, applyDialog } = useApply(job => {
+        setAppliedJobIds(prev => new Set(prev).add(job.id));
+        showToast(t('jobSearch.notifySuccess'), 'success');
+    });
 
     const fetchJobs = useCallback(async () => {
         setIsLoading(true);
@@ -677,34 +679,6 @@ const JobSearchPage: React.FC = () => {
         [jobs]
     );
 
-    const handleApply = async (job: Job) => {
-        if (!user) {
-            setNotification({ message: t('jobSearch.notifyLoginRequired'), type: 'error' });
-            setTimeout(() => setNotification(null), 3500);
-            return;
-        }
-
-        if (user.role !== UserRole.WORKER) {
-            setNotification({ message: t('jobSearch.notifyEmployerCannotApply'), type: 'error' });
-            setTimeout(() => setNotification(null), 3500);
-            return;
-        }
-
-        setApplyingId(job.id);
-
-        try {
-            await createApplication(job, user.id);
-            setNotification({ message: t('jobSearch.notifySuccess'), type: 'success' });
-            setAppliedJobIds(prev => new Set(prev).add(job.id));
-        } catch (error: any) {
-            console.error("Apply error:", error);
-            setNotification({ message: error.message || t('jobSearch.notifyFailure'), type: 'error' });
-        } finally {
-            setApplyingId(null);
-            setTimeout(() => setNotification(null), 3500);
-        }
-    };
-
     const handleViewJob = (jobId: string) => {
         navigate(`/jobs/${jobId}`);
     };
@@ -717,14 +691,7 @@ const JobSearchPage: React.FC = () => {
 
     return (
         <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 py-10 px-4 sm:px-6 lg:px-8 transition-colors duration-300">
-            {notification && (
-                <div className={`fixed top-24 right-5 text-white py-3.5 px-6 rounded-2xl shadow-2xl z-50 transition-all font-mono text-xs flex items-center gap-2 ${
-                    notification.type === 'success' ? 'bg-emerald-600 border border-emerald-400' : 'bg-slate-900 border border-red-500'
-                }`}>
-                    <span className="font-bold">{notification.type === 'success' ? '✓' : 'ℹ'}</span>
-                    <span>{notification.message}</span>
-                </div>
-            )}
+            {applyDialog}
 
             <div className="max-w-7xl mx-auto">
                 {/* Search Panel */}
@@ -737,34 +704,31 @@ const JobSearchPage: React.FC = () => {
                     <form onSubmit={(e) => e.preventDefault()} className="flex flex-col md:flex-row gap-3">
                         <div className="relative flex-1">
                             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
-                            <input
+                            <Input
                                 type="text"
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
                                 placeholder={t('jobSearch.searchPlaceholder')}
-                                className="w-full pl-11 pr-4 py-3 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500 text-sm placeholder:text-slate-400"
+                                aria-label={t('jobSearch.searchPlaceholder')}
+                                className="h-12 pl-11"
                             />
                         </div>
                         <div className="relative md:w-64">
                             <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
-                            <input
+                            <Input
                                 type="text"
                                 value={locationTerm}
                                 onChange={(e) => setLocationTerm(e.target.value)}
                                 placeholder={t('jobSearch.searchLocationPlaceholder')}
-                                className="w-full pl-11 pr-4 py-3 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500 text-sm placeholder:text-slate-400"
+                                aria-label={t('jobSearch.searchLocationPlaceholder')}
+                                className="h-12 pl-11"
                             />
                         </div>
-                        <button
-                            type="submit"
-                            className="px-8 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-colors shadow-sm whitespace-nowrap cursor-pointer"
-                        >
-                            {t('jobSearch.searchButton')}
-                        </button>
+                        <Button type="submit" size="lg" className="px-8">{t('jobSearch.searchButton')}</Button>
                     </form>
 
                     {/* Filter dropdowns */}
-                    <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                    <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 [&>:last-child]:col-span-2 sm:[&>:last-child]:col-span-1">
                         <FilterSelect value={sortOrder} onChange={(v) => setSortOrder(v as typeof sortOrder)} ariaLabel={t('jobSearch.newestFirst')}>
                             <option value="newest">{t('jobSearch.newestFirst')}</option>
                             <option value="oldest">{t('jobSearch.oldestFirst')}</option>
@@ -804,7 +768,7 @@ const JobSearchPage: React.FC = () => {
                     <span className="text-sm text-slate-600 dark:text-slate-400">
                         {t('jobSearch.showingCount', { count: filteredJobs.length })}
                     </span>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                         {searchTerm && (
                             <button
                                 onClick={() => setSearchTerm('')}
@@ -875,7 +839,7 @@ const JobSearchPage: React.FC = () => {
                                 <JobCard
                                     key={job.id}
                                     job={job}
-                                    onApply={handleApply}
+                                    onApply={apply}
                                     onViewJob={handleViewJob}
                                     onViewCompany={handleViewCompany}
                                     isApplying={applyingId === job.id}
@@ -889,7 +853,7 @@ const JobSearchPage: React.FC = () => {
                     ) : (
                         <SwipeJobDeck
                             jobs={filteredJobs.filter(job => !appliedJobIds.has(job.id))}
-                            onApply={handleApply}
+                            onApply={apply}
                             onViewJob={handleViewJob}
                             onSwitchToList={() => setViewMode('list')}
                             jobMatches={jobMatches}

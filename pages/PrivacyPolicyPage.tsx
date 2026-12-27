@@ -6,15 +6,9 @@ const PrivacyPolicyPage: React.FC = () => {
     const { legalPagesContent } = useSiteContent();
 
     return (
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-12">
-            <div className="bg-white p-8 rounded-lg shadow-md">
-                <h1 className="text-3xl font-bold text-gray-900 mb-4">Privacy Policy</h1>
-                <div className="prose max-w-none text-gray-600 whitespace-pre-wrap">
-                    <p>
-                        {legalPagesContent.privacyPolicy}
-                    </p>
-                </div>
-            </div>
+        <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
+            <h1 className="text-3xl font-extrabold tracking-tight">Privacy Policy</h1>
+            <p className="mt-4 whitespace-pre-wrap leading-relaxed text-muted-foreground">{legalPagesContent.privacyPolicy}</p>
         </div>
     );
 };

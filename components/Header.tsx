@@ -9,12 +9,31 @@ import { Sun, Moon, Menu, X } from 'lucide-react';
 import LanguageSwitcher from './LanguageSwitcher';
 import NotificationBell from './NotificationBell';
 
+const ThemeToggle: React.FC<{ className?: string }> = ({ className = '' }) => {
+    const { isDark, toggleTheme } = useTheme();
+    const { t } = useLocale();
+    return (
+        <button
+            onClick={toggleTheme}
+            aria-label={t('header.toggleTheme')}
+            className={`p-2.5 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-cyan-400 hover:scale-105 active:scale-90 hover:border-cyan-500 transition-all cursor-pointer shadow-sm ${className}`}
+            title={isDark ? t('header.switchToLight') : t('header.switchToDark')}
+        >
+            {isDark ? (
+                <Sun size={18} className="text-amber-400 animate-spin-slow" />
+            ) : (
+                <Moon size={18} className="text-slate-700" />
+            )}
+        </button>
+    );
+};
+
 const Header: React.FC = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
     const { siteAssets } = useSiteContent();
-    const { isDark, toggleTheme } = useTheme();
+    const { isDark } = useTheme();
     const { t } = useLocale();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -55,28 +74,28 @@ const Header: React.FC = () => {
     const Logo = () => (
         <Link
             to="/"
-            className="flex items-center select-none py-2 px-4 rounded-2xl bg-gradient-to-r from-slate-50/80 via-white/90 to-slate-50/80 dark:from-slate-900/80 dark:via-slate-950/90 dark:to-slate-900/80 border border-slate-200/80 dark:border-slate-800/80 shadow-sm hover:shadow-md dark:shadow-cyan-500/5 hover:border-cyan-500/40 hover:scale-[1.03] active:scale-95 transition-all duration-300"
+            className="flex shrink-0 items-center select-none py-2 px-2 sm:px-4 rounded-2xl bg-gradient-to-r from-slate-50/80 via-white/90 to-slate-50/80 dark:from-slate-900/80 dark:via-slate-950/90 dark:to-slate-900/80 border border-slate-200/80 dark:border-slate-800/80 shadow-sm hover:shadow-md dark:shadow-cyan-500/5 hover:border-cyan-500/40 hover:scale-[1.03] active:scale-95 transition-all duration-300"
         >
             <img
                 src={ezjobLogoSrc}
                 alt="EZJOB"
                 width={310}
                 height={100}
-                className="h-16 sm:h-20 md:h-24 w-auto object-contain"
+                className="h-16 sm:h-20 md:h-24 w-auto max-w-none object-contain"
             />
         </Link>
     );
 
     return (
         <header className="sticky top-0 z-50 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 shadow-sm transition-colors duration-300">
-            <nav className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="flex items-center justify-between min-h-[128px] py-2 sm:py-3">
-                    <div className="flex items-center">
+            <nav className="max-w-[96rem] mx-auto px-4 sm:px-6 lg:px-8">
+                <div className="flex items-center justify-between gap-2 xl:gap-4 min-h-[128px] py-2 sm:py-3">
+                    <div className="flex shrink-0 items-center">
                         <Logo />
                     </div>
 
                     {/* Navigation links (desktop) */}
-                    <div className="hidden md:flex items-center space-x-1 lg:space-x-4">
+                    <div className="hidden xl:flex min-w-0 items-center gap-1 text-center leading-tight [&>a]:px-3">
                         <Link to="/jobs" className={navLinkClass('/jobs')}>
                             {t('nav.findJobs')}
                         </Link>
@@ -126,28 +145,16 @@ const Header: React.FC = () => {
                     </div>
 
                     {/* Right side actions */}
-                    <div className="flex items-center gap-2 sm:gap-3">
+                    <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                         <LanguageSwitcher className="hidden sm:flex" />
 
                         {user && <NotificationBell userId={user.id} />}
 
-                        {/* Theme Toggle Button */}
-                        <button
-                            onClick={toggleTheme}
-                            aria-label={t('header.toggleTheme')}
-                            className="p-2.5 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-cyan-400 hover:scale-105 active:scale-90 hover:border-cyan-500 transition-all cursor-pointer shadow-sm"
-                            title={isDark ? t('header.switchToLight') : t('header.switchToDark')}
-                        >
-                            {isDark ? (
-                                <Sun size={18} className="text-amber-400 animate-spin-slow" />
-                            ) : (
-                                <Moon size={18} className="text-slate-700" />
-                            )}
-                        </button>
+                        <ThemeToggle className="hidden sm:block" />
 
                         {user ? (
-                            <div className="hidden md:flex items-center gap-3">
-                                <div className="hidden sm:flex flex-col text-right">
+                            <div className="hidden xl:flex items-center gap-3">
+                                <div className="hidden 2xl:flex flex-col text-right">
                                     <span className="text-xs font-mono font-semibold text-slate-900 dark:text-white truncate max-w-[150px]">{user.identifier}</span>
                                     <span className="text-[10px] uppercase font-mono tracking-wider text-cyan-600 dark:text-cyan-400 font-bold">{user.role}</span>
                                 </div>
@@ -162,7 +169,7 @@ const Header: React.FC = () => {
                                 </button>
                             </div>
                         ) : (
-                            <div className="hidden md:flex items-center gap-2">
+                            <div className="hidden xl:flex items-center gap-2">
                                 <Link
                                     to="/login"
                                     className="text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-mono text-xs uppercase px-4 py-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-900 transition-all hover:scale-105 active:scale-95"
@@ -183,7 +190,7 @@ const Header: React.FC = () => {
                             onClick={() => setIsMobileMenuOpen(prev => !prev)}
                             aria-label={isMobileMenuOpen ? t('header.closeMenu') : t('header.openMenu')}
                             aria-expanded={isMobileMenuOpen}
-                            className="md:hidden p-2.5 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition-all cursor-pointer shadow-sm active:scale-90"
+                            className="xl:hidden p-2.5 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition-all cursor-pointer shadow-sm active:scale-90"
                         >
                             {isMobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
                         </button>
@@ -192,7 +199,7 @@ const Header: React.FC = () => {
 
                 {/* Mobile navigation panel */}
                 {isMobileMenuOpen && (
-                    <div className="md:hidden pb-4 border-t border-slate-200 dark:border-slate-800 pt-3 space-y-1">
+                    <div className="xl:hidden pb-4 border-t border-slate-200 dark:border-slate-800 pt-3 space-y-1">
                         <Link to="/jobs" className={mobileNavLinkClass('/jobs')} onClick={closeMobileMenu}>
                             {t('nav.findJobs')}
                         </Link>
@@ -245,8 +252,9 @@ const Header: React.FC = () => {
                             {t('nav.insights')}
                         </Link>
 
-                        <div className="px-4 pt-2">
-                            <LanguageSwitcher className="sm:hidden w-fit" />
+                        <div className="flex items-center gap-3 px-4 pt-2 sm:hidden">
+                            <LanguageSwitcher />
+                            <ThemeToggle />
                         </div>
 
                         <div className="pt-2 mt-2 border-t border-slate-200 dark:border-slate-800">
