@@ -80,6 +80,7 @@ export interface WorkerProfile {
     trade_or_skill: string; // Kept for backward compatibility (Primary Skill)
     experience_years: number;
     cv_url?: string;
+    has_cv?: boolean; // shared passports say a CV exists without linking to it
     summary?: string;
     bio?: string;
     composite_score?: number;

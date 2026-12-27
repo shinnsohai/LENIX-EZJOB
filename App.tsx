@@ -113,6 +113,7 @@ function App() {
 
                                         {/* Public Worker Profile */}
                                         <Route path="/worker/profile/:id" element={<PublicWorkerProfile />} />
+                                        <Route path="/passport/:token" element={<PublicWorkerProfile />} />
 
                                         <Route
                                             path="/worker/dashboard"

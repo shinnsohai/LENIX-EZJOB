@@ -20,8 +20,10 @@ import {
     getApplicantCounts,
     getEmployerApplicationsSummary,
     type EmployerApplicationRecord,
+    type WorkerSearchResult,
 } from '../services/db';
 import Spinner from '../components/Spinner';
+import PrivateFileLink from '../components/PrivateFileLink';
 import { countries, Country } from '../data/countries';
 import { getCurrencyForCountry, formatSalaryRange, isSalaryDisclosed } from '../data/currencies';
 import { TRANSLATION_LANGUAGES } from '../data/languages';
@@ -48,306 +50,93 @@ const EMPTY_JOB_FORM = {
     available_positions: '', // blank = not tracked; positions_filled is server-maintained
 };
 
+const SEARCH_PAGE_SIZE = 50;
+
 const SearchWorkersPanel: React.FC = () => {
-    const navigate = useNavigate();
     const { showToast } = useToast();
-    const [filters, setFilters] = useState({ skill: '', experience: '', country: '' });
-    const [results, setResults] = useState<WorkerProfile[]>([]);
+    const [filters, setFilters] = useState({ skill: '', experience: '' });
+    const [results, setResults] = useState<WorkerSearchResult[]>([]);
+    const [total, setTotal] = useState(0);
+    const [page, setPage] = useState(1);
     const [isSearching, setIsSearching] = useState(false);
-    const [invitedWorkers, setInvitedWorkers] = useState<Set<string>>(new Set());
-    const [selectedWorkers, setSelectedWorkers] = useState<Set<string>>(new Set());
+    const [hasSearched, setHasSearched] = useState(false);
 
-    // Pagination state
-    const [currentPage, setCurrentPage] = useState(1);
-    const [totalResults, setTotalResults] = useState(0);
-    const RESULTS_PER_PAGE = 100;
-
-    const handleFilterChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-        setFilters({ ...filters, [e.target.name]: e.target.value });
-    };
-
-    const handleSearch = async (e: React.FormEvent<HTMLFormElement>) => {
-        e.preventDefault();
+    const runSearch = async (nextPage: number) => {
         setIsSearching(true);
-        setResults([]);
-        setSelectedWorkers(new Set()); // Reset selections on new search
-        setCurrentPage(1); // Reset to first page on new search
-
         try {
-            // Real, paginated Postgres query — page/pageSize are pushed down
-            // to the query itself rather than fetching everything and
-            // slicing client-side.
-            const { workers, total } = await searchWorkersInDb({
+            const found = await searchWorkersInDb({
                 skill: filters.skill,
                 experience: parseInt(filters.experience, 10) || 0,
-                country: filters.country,
-                page: 1,
-                pageSize: RESULTS_PER_PAGE,
+                page: nextPage,
+                pageSize: SEARCH_PAGE_SIZE,
             });
-
-            setTotalResults(total);
-            setResults(workers);
+            setResults(found.workers);
+            setTotal(found.total);
+            setPage(nextPage);
+            setHasSearched(true);
         } catch (error) {
-            console.error("Search failed", error);
+            console.error('Worker search failed:', error);
+            showToast('Search failed. Please try again.', 'error');
         } finally {
             setIsSearching(false);
         }
     };
 
-    const handlePageChange = async (newPage: number) => {
-        setCurrentPage(newPage);
-        setIsSearching(true);
-        setSelectedWorkers(new Set()); // Reset selections on page change
-
-        try {
-            const { workers, total } = await searchWorkersInDb({
-                skill: filters.skill,
-                experience: parseInt(filters.experience, 10) || 0,
-                country: filters.country,
-                page: newPage,
-                pageSize: RESULTS_PER_PAGE,
-            });
-
-            setTotalResults(total);
-            setResults(workers);
-        } catch (error) {
-            console.error("Page change failed", error);
-        } finally {
-            setIsSearching(false);
-        }
-    };
-
-    const totalPages = Math.ceil(totalResults / RESULTS_PER_PAGE);
-
-    const handleInvite = (workerId: string) => {
-        setInvitedWorkers(prev => new Set(prev).add(workerId));
-    };
-
-    const toggleWorkerSelection = (workerId: string) => {
-        const newSelection = new Set(selectedWorkers);
-        if (newSelection.has(workerId)) {
-            newSelection.delete(workerId);
-        } else {
-            newSelection.add(workerId);
-        }
-        setSelectedWorkers(newSelection);
-    };
-
-    const toggleSelectAll = () => {
-        if (selectedWorkers.size === results.length) {
-            setSelectedWorkers(new Set());
-        } else {
-            const allIds = new Set(results.map(w => w.id));
-            setSelectedWorkers(allIds);
-        }
-    };
-
-    const handleDownloadCVs = () => {
-        let downloadCount = 0;
-        selectedWorkers.forEach(id => {
-            const worker = results.find(w => w.id === id);
-            if (worker && worker.cv_url) {
-                // Open in new tab to trigger download/view
-                window.open(worker.cv_url, '_blank');
-                downloadCount++;
-            }
-        });
-
-        if (downloadCount === 0) {
-            showToast("None of the selected workers have a CV uploaded.", 'error');
-        } else if (downloadCount < selectedWorkers.size) {
-            showToast(`Opened ${downloadCount} CVs. Some selected workers did not have a CV uploaded.`, 'info');
-        }
-    };
-
-    const handleDownloadSkillPassports = () => {
-        if (selectedWorkers.size === 0) {
-            showToast("Please select at least one worker.", 'error');
-            return;
-        }
-
-        selectedWorkers.forEach(id => {
-            const worker = results.find(w => w.id === id);
-            if (worker) {
-                // Open Skill Passport page in new tab. getWorkerProfile looks
-                // up by auth user id, so the link must use user_id, not the
-                // worker_profiles row's own id. Router-safe link (no HashRouter
-                // '/#' prefix) now that the app uses BrowserRouter.
-                const passportUrl = `${window.location.origin}/worker/profile/${worker.user_id}`;
-                window.open(passportUrl, '_blank');
-            }
-        });
-    };
+    const totalPages = Math.max(1, Math.ceil(total / SEARCH_PAGE_SIZE));
 
     return (
         <div className="bg-white p-6 rounded-lg shadow-md">
-            <h2 className="text-xl font-bold text-gray-800 mb-4">Database Worker Search</h2>
-            <form onSubmit={handleSearch} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end mb-6">
-                <div className="md:col-span-1">
+            <h2 className="text-xl font-bold text-gray-800">Find Workers</h2>
+            <p className="mt-1 mb-4 text-sm text-gray-500">
+                Workers who chose to be found, without names or contact details. You see a worker's full Skill Passport once they apply to one of your jobs.
+            </p>
+            <form onSubmit={(e) => { e.preventDefault(); runSearch(1); }} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end mb-6">
+                <div>
                     <label htmlFor="skill" className="block text-sm font-medium text-gray-700">Trade / Skill</label>
-                    <input type="text" name="skill" id="skill" value={filters.skill} onChange={handleFilterChange} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-emerald-500 focus:border-emerald-500" placeholder="e.g., Welder" />
+                    <input type="text" id="skill" value={filters.skill} onChange={(e) => setFilters({ ...filters, skill: e.target.value })} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-emerald-500 focus:border-emerald-500" placeholder="e.g., Welder" />
                 </div>
-                <div className="md:col-span-1">
+                <div>
                     <label htmlFor="experience" className="block text-sm font-medium text-gray-700">Min. Experience (Years)</label>
-                    <input type="number" name="experience" id="experience" value={filters.experience} onChange={handleFilterChange} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-emerald-500 focus:border-emerald-500" placeholder="e.g., 5" />
-                </div>
-                <div className="md:col-span-1">
-                    <label htmlFor="country" className="block text-sm font-medium text-gray-700">Country of Origin</label>
-                    <select name="country" id="country" value={filters.country} onChange={handleFilterChange} className="mt-1 block w-full px-3 py-2 border border-gray-300 bg-white rounded-md shadow-sm focus:outline-none focus:ring-emerald-500 focus:border-emerald-500">
-                        <option value="">Any</option>
-                        {countries.map(c => <option key={c.code} value={c.name}>{c.name}</option>)}
-                    </select>
+                    <input type="number" min="0" id="experience" value={filters.experience} onChange={(e) => setFilters({ ...filters, experience: e.target.value })} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-emerald-500 focus:border-emerald-500" placeholder="e.g., 5" />
                 </div>
                 <button type="submit" disabled={isSearching} className="w-full bg-emerald-600 text-white font-bold py-2 px-4 rounded-md shadow-sm hover:bg-emerald-700 disabled:bg-emerald-300">
-                    {isSearching ? <Spinner size="sm" /> : 'Search Database'}
+                    Search
                 </button>
             </form>
 
             {isSearching ? (
-                <div className="text-center py-10"><Spinner size="lg" /><p className="mt-2 text-gray-500">Searching database...</p></div>
-            ) : (
-                <div className="space-y-4">
-                    {results.length > 0 ? (
-                        <>
-                            <div className="flex justify-between items-center bg-gray-100 p-3 rounded-md">
-                                <div className="flex items-center">
-                                    <input
-                                        type="checkbox"
-                                        checked={results.length > 0 && selectedWorkers.size === results.length}
-                                        onChange={toggleSelectAll}
-                                        className="h-4 w-4 text-emerald-600 focus:ring-emerald-500 border-gray-300 rounded"
-                                    />
-                                    <span className="ml-2 text-sm text-gray-700">Select All on Page ({results.length})</span>
-                                </div>
-                                {selectedWorkers.size > 0 && (
-                                    <div className="flex gap-2 flex-wrap">
-                                        <button
-                                            onClick={handleDownloadCVs}
-                                            className="bg-emerald-600 text-white text-sm font-bold py-1 px-3 rounded hover:bg-emerald-700 transition-colors flex items-center"
-                                        >
-                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                            </svg>
-                                            Download Selected CVs ({selectedWorkers.size})
-                                        </button>
-                                        <button
-                                            onClick={handleDownloadSkillPassports}
-                                            className="bg-blue-600 text-white text-sm font-bold py-1 px-3 rounded hover:bg-blue-700 transition-colors flex items-center"
-                                        >
-                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                            </svg>
-                                            Download Selected Skill Passports ({selectedWorkers.size})
-                                        </button>
+                <div className="text-center py-10"><Spinner size="lg" /></div>
+            ) : results.length > 0 ? (
+                <div className="space-y-3">
+                    <p className="text-sm text-gray-600">{total} worker{total === 1 ? '' : 's'} found</p>
+                    {results.map(worker => {
+                        const tags = (worker.skills ?? []).flatMap(s => Object.entries(s.tags ?? {}).filter(([, v]) => v).map(([key]) => key.replace(/_/g, ' ')));
+                        return (
+                            <div key={worker.id} className="p-4 rounded-lg bg-gray-50">
+                                <p className="font-bold text-lg text-gray-900">{worker.trade_or_skill}</p>
+                                <p className="text-sm text-gray-600">
+                                    {worker.experience_years} years' experience, {worker.experience_in_country} in host country
+                                </p>
+                                {tags.length > 0 && (
+                                    <div className="mt-2 flex flex-wrap gap-1.5">
+                                        {[...new Set(tags)].slice(0, 12).map(tag => (
+                                            <span key={tag} className="px-2 py-0.5 text-xs rounded bg-white border border-gray-200 text-gray-700">{tag}</span>
+                                        ))}
                                     </div>
                                 )}
                             </div>
-
-                            {results.map(worker => (
-                                <div key={worker.id} className={`p-4 rounded-lg flex flex-col sm:flex-row justify-between items-start border-2 ${selectedWorkers.has(worker.id) ? 'border-emerald-500 bg-emerald-50' : 'border-transparent bg-gray-50'}`}>
-                                    <div className="flex items-start gap-3">
-                                        <div className="pt-1">
-                                            <input
-                                                type="checkbox"
-                                                checked={selectedWorkers.has(worker.id)}
-                                                onChange={() => toggleWorkerSelection(worker.id)}
-                                                className="h-5 w-5 text-emerald-600 focus:ring-emerald-500 border-gray-300 rounded cursor-pointer"
-                                            />
-                                        </div>
-                                        <div>
-                                            <div className="flex items-center gap-2">
-                                                <button
-                                                    onClick={() => navigate(`/worker/profile/${worker.user_id}`)}
-                                                    className="font-bold text-lg text-gray-900 hover:text-emerald-600 transition-colors text-left"
-                                                >
-                                                    {worker.full_name}
-                                                </button>
-                                                {worker.cv_url && <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded">CV Available</span>}
-                                            </div>
-                                            <p className="text-sm text-emerald-600 font-semibold">{worker.trade_or_skill} - {worker.experience_years} years</p>
-                                            <p className="text-xs text-gray-500 mt-1">From: {worker.country_of_origin}</p>
-                                            <p className="text-sm text-gray-600 mt-2">{worker.summary || 'No summary provided.'}</p>
-                                        </div>
-                                    </div>
-                                    <div className="flex flex-col gap-2 mt-4 sm:mt-0 sm:ml-4">
-                                        <button
-                                            onClick={() => handleInvite(worker.id)}
-                                            disabled={invitedWorkers.has(worker.id)}
-                                            className="bg-white border border-gray-300 text-gray-700 text-sm font-bold py-2 px-4 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                        >
-                                            {invitedWorkers.has(worker.id) ? 'Invited' : 'Invite'}
-                                        </button>
-                                        {worker.cv_url && (
-                                            <a
-                                                href={worker.cv_url}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="text-center bg-emerald-100 text-emerald-800 text-sm font-bold py-2 px-4 rounded-md hover:bg-emerald-200 transition-colors"
-                                            >
-                                                View CV
-                                            </a>
-                                        )}
-                                    </div>
-                                </div>
-                            ))}
-                            {/* Pagination Controls */}
-                            {totalPages > 1 && (
-                                <div className="mt-6 flex flex-col sm:flex-row justify-between items-center gap-4 border-t pt-4">
-                                    <div className="text-sm text-gray-600">
-                                        Showing {((currentPage - 1) * RESULTS_PER_PAGE) + 1} to {Math.min(currentPage * RESULTS_PER_PAGE, totalResults)} of {totalResults} results
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            onClick={() => handlePageChange(currentPage - 1)}
-                                            disabled={currentPage === 1 || isSearching}
-                                            className="px-3 py-1 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
-                                            Previous
-                                        </button>
-
-                                        {/* Page Numbers */}
-                                        <div className="flex gap-1">
-                                            {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
-                                                let pageNum;
-                                                if (totalPages <= 5) {
-                                                    pageNum = i + 1;
-                                                } else if (currentPage <= 3) {
-                                                    pageNum = i + 1;
-                                                } else if (currentPage >= totalPages - 2) {
-                                                    pageNum = totalPages - 4 + i;
-                                                } else {
-                                                    pageNum = currentPage - 2 + i;
-                                                }
-
-                                                return (
-                                                    <button
-                                                        key={pageNum}
-                                                        onClick={() => handlePageChange(pageNum)}
-                                                        disabled={isSearching}
-                                                        className={`px-3 py-1 border rounded-md text-sm font-medium transition-colors ${currentPage === pageNum
-                                                            ? 'bg-emerald-600 text-white border-emerald-600'
-                                                            : 'border-gray-300 text-gray-700 hover:bg-gray-50'
-                                                            } disabled:opacity-50 disabled:cursor-not-allowed`}>
-                                                        {pageNum}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-
-                                        <button
-                                            onClick={() => handlePageChange(currentPage + 1)}
-                                            disabled={currentPage === totalPages || isSearching}
-                                            className="px-3 py-1 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
-                                            Next
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-                        </>
-                    ) : (
-                        <p className="text-center text-gray-500 py-6">No active workers found matching your criteria.</p>
+                        );
+                    })}
+                    {totalPages > 1 && (
+                        <div className="flex items-center justify-between border-t pt-4 text-sm text-gray-600">
+                            <button type="button" onClick={() => runSearch(page - 1)} disabled={page === 1} className="px-3 py-1 border border-gray-300 rounded-md font-medium hover:bg-gray-50 disabled:opacity-50">Previous</button>
+                            <span>Page {page} of {totalPages}</span>
+                            <button type="button" onClick={() => runSearch(page + 1)} disabled={page >= totalPages} className="px-3 py-1 border border-gray-300 rounded-md font-medium hover:bg-gray-50 disabled:opacity-50">Next</button>
+                        </div>
                     )}
                 </div>
+            ) : hasSearched && (
+                <p className="text-center text-gray-500 py-6">No matching workers have chosen to be found yet.</p>
             )}
         </div>
     );
@@ -2035,14 +1824,12 @@ Welder,Houston,United States,50000,70000,Certified welder for industrial project
                                                     View Skill Passport
                                                 </button>
                                                 {app.cv_url && (
-                                                    <a
-                                                        href={app.cv_url}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
+                                                    <PrivateFileLink
+                                                        storedUrl={app.cv_url}
                                                         className="bg-emerald-100 text-emerald-800 text-xs font-bold py-1 px-3 rounded-md hover:bg-emerald-200"
                                                     >
                                                         View CV
-                                                    </a>
+                                                    </PrivateFileLink>
                                                 )}
                                                 <button
                                                     onClick={() => handleShortlist(app)}

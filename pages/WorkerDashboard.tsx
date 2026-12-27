@@ -19,6 +19,8 @@ import { migrateLegacySkills } from '../utils/workerSkills';
 import VideoLinkInput from '../components/forms/VideoLinkInput';
 import DynamicTradeForm from '../components/forms/DynamicTradeForm';
 import PassportLayout from '../components/profile/PassportLayout';
+import PassportPrivacyPanel from '../components/profile/PassportPrivacyPanel';
+import PrivateFileLink from '../components/PrivateFileLink';
 import Spinner from '../components/Spinner';
 import { Upload, Edit3, Plus, Trash2, FileCheck, AlertTriangle, Camera, User } from 'lucide-react';
 import type { WorkerProfile, Project, Certification, Reference, UserSkill } from '../types';
@@ -31,6 +33,7 @@ export default function WorkerDashboard() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [isEditing, setIsEditing] = useState(false);
+    const [shareToken, setShareToken] = useState<string | null>(null);
     const cvInputRef = useRef<HTMLInputElement>(null);
     const photoInputRef = useRef<HTMLInputElement>(null);
 
@@ -396,7 +399,7 @@ export default function WorkerDashboard() {
     if (!isEditing) {
         return (
             <div className="relative">
-
+                {user && <PassportPrivacyPanel userId={user.id} onShareTokenChange={setShareToken} />}
 
                 <PassportLayout
                     profile={profile}
@@ -404,6 +407,7 @@ export default function WorkerDashboard() {
                     certs={certs}
                     references={references}
                     onEdit={() => setIsEditing(true)}
+                    shareUrl={shareToken ? `${window.location.origin}/passport/${shareToken}` : null}
                 />
             </div>
         );
@@ -661,14 +665,12 @@ export default function WorkerDashboard() {
                                     <span className="font-medium text-sm">CV Uploaded</span>
                                 </div>
                                 <div className="flex items-center gap-3">
-                                    <a
-                                        href={profile.cv_url}
-                                        target="_blank"
-                                        rel="noreferrer"
+                                    <PrivateFileLink
+                                        storedUrl={profile.cv_url}
                                         className="text-sm text-emerald-600 dark:text-emerald-400 hover:underline font-medium"
                                     >
                                         View
-                                    </a>
+                                    </PrivateFileLink>
                                     <button
                                         onClick={() => setProfile({ ...profile, cv_url: '' })}
                                         className="text-red-500 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 p-2 rounded hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
@@ -718,7 +720,7 @@ export default function WorkerDashboard() {
                                     <span className="text-xs text-slate-500 dark:text-slate-400">Expires: {c.expiry_date}</span>
                                 </div>
                                 <div className="flex items-center gap-3">
-                                    {c.document_url && <a href={c.document_url} target="_blank" rel="noreferrer" className="text-emerald-600 text-sm underline">View</a>}
+                                    {c.document_url && <PrivateFileLink storedUrl={c.document_url} className="text-emerald-600 text-sm underline">View</PrivateFileLink>}
                                     <button
                                         type="button"
                                         onClick={() => handleDeleteCert(c.id)}

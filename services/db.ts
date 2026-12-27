@@ -20,7 +20,8 @@ import type {
 /**
  * Uploads a file to a Supabase Storage bucket under `{uid}/{filename}` (the
  * path convention the storage RLS policies in supabase/migrations/0004
- * expect) and returns its public URL.
+ * expect) and returns its public URL. For the private worker buckets that URL
+ * is only a stored reference; open those files through getFileUrl.
  */
 export const uploadFile = async (bucket: string, uid: string, file: File): Promise<string> => {
     const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -32,6 +33,27 @@ export const uploadFile = async (bucket: string, uid: string, file: File): Promi
     if (error) throw error;
     const { data } = supabase.storage.from(bucket).getPublicUrl(path);
     return data.publicUrl;
+};
+
+const PRIVATE_FILE = /\/storage\/v1\/object\/public\/(worker-cvs|worker-cert-docs)\/([^?#]+)/;
+const FILE_LINK_SECONDS = 300;
+
+/**
+ * Turns a stored cv_url / document_url into one that opens. Worker files are
+ * private (migration 0011), so they need a signed link, which storage only
+ * issues to the worker, an admin, or an employer they applied to.
+ */
+export const getFileUrl = async (storedUrl: string): Promise<string> => {
+    const match = PRIVATE_FILE.exec(storedUrl);
+    if (!match) {
+        if (/^https?:\/\//i.test(storedUrl)) return storedUrl;
+        throw new Error('Unsupported file link.');
+    }
+    const { data, error } = await supabase.storage
+        .from(match[1])
+        .createSignedUrl(decodeURIComponent(match[2]), FILE_LINK_SECONDS);
+    if (error) throw error;
+    return data.signedUrl;
 };
 
 // ---------------------------------------------------------------------------
@@ -85,6 +107,49 @@ export const deleteUserAccount = async (userId: string): Promise<void> => {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error ?? 'Failed to delete user.');
     }
+};
+
+// --- Worker privacy (migration 0011) ---
+
+export interface WorkerPrivacy {
+    visibleToEmployers: boolean;
+    shareToken: string | null;
+}
+
+export const getWorkerPrivacy = async (userId: string): Promise<WorkerPrivacy> => {
+    const { data, error } = await supabase
+        .from('worker_privacy_settings')
+        .select('visible_to_employers, share_token')
+        .eq('user_id', userId)
+        .maybeSingle();
+    if (error) throw error;
+    return { visibleToEmployers: data?.visible_to_employers ?? false, shareToken: data?.share_token ?? null };
+};
+
+export const setVisibleToEmployers = async (userId: string, visible: boolean): Promise<void> => {
+    const { error } = await supabase
+        .from('worker_privacy_settings')
+        .upsert({ user_id: userId, visible_to_employers: visible }, { onConflict: 'user_id' });
+    if (error) throw error;
+};
+
+/** Returns the link token while sharing is on, or null once it is off. */
+export const setPassportSharing = async (enabled: boolean): Promise<string | null> => {
+    const { data, error } = await supabase.rpc('set_passport_sharing', { p_enabled: enabled });
+    if (error) throw error;
+    return (data as string | null) ?? null;
+};
+
+export interface SharedPassport {
+    profile: WorkerProfile;
+    projects: Project[];
+    certifications: Certification[];
+}
+
+export const getSharedPassport = async (token: string): Promise<SharedPassport | null> => {
+    const { data, error } = await supabase.rpc('get_shared_passport', { p_token: token });
+    if (error) throw error;
+    return (data as SharedPassport | null) ?? null;
 };
 
 // --- Worker sub-resources (real FK tables, replacing the generic Firestore
@@ -703,37 +768,31 @@ export const subscribeToNotifications = (userId: string, onInsert: (n: Notificat
 // worker document, filter in memory" implementation)
 // ---------------------------------------------------------------------------
 
+export interface WorkerSearchResult {
+    id: string;
+    trade_or_skill: string;
+    experience_years: number;
+    experience_in_country: number;
+    skills: UserSkill[];
+}
+
+/** Anonymous summaries of workers who switched on "Let employers find me". */
 export const searchWorkersInDb = async (filters: {
     skill: string;
     experience: number;
-    country: string;
     page?: number;
     pageSize?: number;
-}): Promise<{ workers: WorkerProfile[]; total: number }> => {
-    const page = filters.page ?? 1;
+}): Promise<{ workers: WorkerSearchResult[]; total: number }> => {
     const pageSize = filters.pageSize ?? 10;
-    const from = (page - 1) * pageSize;
-    const to = from + pageSize - 1;
-
-    let q = supabase
-        .from('worker_profiles')
-        .select('*', { count: 'exact' })
-        .eq('status', 'Active');
-
-    if (filters.country && filters.country !== 'Any') {
-        q = q.ilike('country_of_origin', filters.country);
-    }
-    if (filters.experience > 0) {
-        q = q.gte('experience_years', filters.experience);
-    }
-    if (filters.skill) {
-        const term = `%${filters.skill}%`;
-        q = q.or(`trade_or_skill.ilike.${term},summary.ilike.${term},bio.ilike.${term}`);
-    }
-
-    const { data, error, count } = await q.order('composite_score', { ascending: false, nullsFirst: false }).range(from, to);
-    if (error) { console.error('Error searching workers:', error); return { workers: [], total: 0 }; }
-    return { workers: (data ?? []) as WorkerProfile[], total: count ?? 0 };
+    const { data, error } = await supabase.rpc('search_workers', {
+        p_skill: filters.skill,
+        p_min_experience: filters.experience,
+        p_limit: pageSize,
+        p_offset: ((filters.page ?? 1) - 1) * pageSize,
+    });
+    if (error) throw error;
+    const rows = (data ?? []) as (WorkerSearchResult & { total_count: number })[];
+    return { workers: rows, total: rows[0]?.total_count ?? 0 };
 };
 
 // ---------------------------------------------------------------------------

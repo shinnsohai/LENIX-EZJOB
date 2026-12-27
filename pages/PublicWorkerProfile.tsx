@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getWorkerProfile, getWorkerProjects, getWorkerCertifications, getWorkerReferences } from '../services/db';
+import { getWorkerProfile, getWorkerProjects, getWorkerCertifications, getWorkerReferences, getSharedPassport } from '../services/db';
 import { useAuth } from '../contexts/AuthContext';
 import { UserRole } from '../types';
 import { migrateLegacySkills } from '../utils/workerSkills';
@@ -10,8 +10,13 @@ import Spinner from '../components/Spinner';
 import { ArrowLeft } from 'lucide-react';
 import type { WorkerProfile, Project, Certification, Reference } from '../types';
 
+/**
+ * A worker's Skill Passport. /passport/:token is the link the worker shares
+ * publicly; /worker/profile/:id is the full record, which the database only
+ * returns to the worker, an admin, or an employer they applied to.
+ */
 export default function PublicWorkerProfile() {
-    const { id } = useParams<{ id: string }>();
+    const { id, token } = useParams<{ id?: string; token?: string }>();
     const navigate = useNavigate();
     const { user } = useAuth();
     const [profile, setProfile] = useState<WorkerProfile | null>(null);
@@ -22,10 +27,21 @@ export default function PublicWorkerProfile() {
     const [error, setError] = useState('');
 
     const loadData = useCallback(async () => {
-        if (!id) return;
         setLoading(true);
         setError('');
         try {
+            if (token) {
+                const shared = await getSharedPassport(token);
+                if (shared) {
+                    setProfile({ ...shared.profile, skills: migrateLegacySkills(shared.profile) });
+                    setProjects(shared.projects);
+                    setCerts(shared.certifications);
+                } else {
+                    setError('This link is no longer active. Ask the worker for a new one.');
+                }
+                return;
+            }
+            if (!id) return;
             const profileData = await getWorkerProfile(id);
             if (profileData) {
                 const loadedSkills = migrateLegacySkills(profileData);
@@ -58,7 +74,7 @@ export default function PublicWorkerProfile() {
                     console.warn("Could not load references:", e);
                 }
             } else {
-                setError('Worker profile not found.');
+                setError('This Skill Passport is private. Ask the worker for their share link.');
             }
         } catch (e) {
             console.error("Error loading public profile:", e);
@@ -66,7 +82,7 @@ export default function PublicWorkerProfile() {
         } finally {
             setLoading(false);
         }
-    }, [id]);
+    }, [id, token]);
 
     useEffect(() => {
         loadData();
@@ -97,7 +113,7 @@ export default function PublicWorkerProfile() {
                 projects={projects}
                 certs={certs}
                 references={references}
-            // No onEdit prop for public view
+                shareUrl={token ? window.location.href : null}
             />
         </div>
     );

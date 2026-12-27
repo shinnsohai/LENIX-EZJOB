@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import VideoEmbed from "../ui/VideoEmbed";
+import PrivateFileLink from "../PrivateFileLink";
 import {
   BadgeCheck,
   FileCheck,
@@ -30,25 +31,23 @@ interface PassportLayoutProps {
   certs: Certification[];
   references: Reference[];
   onEdit?: () => void;
+  /** The worker's own share link. Without one there is no Share button or QR code. */
+  shareUrl?: string | null;
 }
 
-export default function PassportLayout({ profile, projects, certs, references, onEdit }: PassportLayoutProps) {
+export default function PassportLayout({ profile, projects, certs, references, onEdit, shareUrl }: PassportLayoutProps) {
   const passportRef = useRef<HTMLDivElement>(null);
   const [isSharing, setIsSharing] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string | null>(null);
-
-  // Router-safe link (no HashRouter '/#' prefix) now that the app uses
-  // BrowserRouter. Must be user_id, not the worker_profiles row's own id —
-  // getWorkerProfile() (which PublicWorkerProfile calls) looks up by user_id.
-  const profileUrl = `${window.location.origin}/worker/profile/${profile.user_id}`;
 
   const handleDownloadPDF = () => {
     window.print();
   };
 
   const handleShare = () => {
-    navigator.clipboard.writeText(profileUrl).then(() => {
+    if (!shareUrl) return;
+    navigator.clipboard.writeText(shareUrl).then(() => {
       setIsSharing(true);
       setShareError(null);
       setTimeout(() => setIsSharing(false), 2000);
@@ -63,19 +62,21 @@ export default function PassportLayout({ profile, projects, certs, references, o
   // only in the printable header (#pdf-header) so a paper copy or exported
   // PDF still carries a way back to the live, always-up-to-date profile.
   useEffect(() => {
+    setQrCodeDataUrl(null);
+    if (!shareUrl) return;
     let cancelled = false;
-    QRCode.toDataURL(profileUrl, { width: 160, margin: 1, color: { dark: '#0f172a', light: '#ffffff' } })
+    QRCode.toDataURL(shareUrl, { width: 160, margin: 1, color: { dark: '#0f172a', light: '#ffffff' } })
       .then(dataUrl => { if (!cancelled) setQrCodeDataUrl(dataUrl); })
       .catch(err => console.error('[PassportLayout] Failed to generate QR code:', err));
     return () => { cancelled = true; };
-  }, [profileUrl]);
+  }, [shareUrl]);
 
   // Calculate Profile Completeness Score (a completeness/points count, not a
   // third-party audit — see the "Profile Completeness Score" label below).
   const calculateScore = () => {
     let score = 50;
     if (profile.photo_url) score += 10;
-    if (profile.cv_url) score += 10;
+    if (profile.cv_url || profile.has_cv) score += 10;
     if (profile.media_links?.intro_video_url || profile.media_links?.skill_video_url) score += 10;
     if (projects.length > 0) score += 10;
     if (certs.length > 0) score += 10;
@@ -155,14 +156,12 @@ export default function PassportLayout({ profile, projects, certs, references, o
             )}
 
             {profile.cv_url && (
-              <a
-                href={profile.cv_url}
-                target="_blank"
-                rel="noreferrer"
+              <PrivateFileLink
+                storedUrl={profile.cv_url}
                 className="flex items-center gap-1.5 px-4 py-2 bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-full transition-colors"
               >
                 <FileText size={14} className="text-cyan-600 dark:text-cyan-400" /> <span>View CV</span>
-              </a>
+              </PrivateFileLink>
             )}
 
             <button
@@ -173,13 +172,13 @@ export default function PassportLayout({ profile, projects, certs, references, o
               <span>Export PDF</span>
             </button>
 
-            <button
+            {shareUrl && <button
               onClick={handleShare}
               className="flex items-center gap-1.5 px-4 py-2 bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-full transition-colors cursor-pointer"
             >
               {isSharing ? <Check size={14} className="text-emerald-500" /> : <Share2 size={14} className="text-cyan-600 dark:text-cyan-400" />}
               <span>{isSharing ? 'Copied Link!' : 'Share Profile'}</span>
-            </button>
+            </button>}
           </div>
         </div>
         {shareError && (
@@ -210,17 +209,17 @@ export default function PassportLayout({ profile, projects, certs, references, o
           </div>
           <p className="text-slate-500 text-sm font-mono mt-1.5">Skilled Trades Verification & Digital Skill Passport</p>
 
-          <div className="mt-4 flex items-center gap-3">
+          {shareUrl && <div className="mt-4 flex items-center gap-3">
             {qrCodeDataUrl && (
               <img src={qrCodeDataUrl} alt="QR code linking to this Skill Passport online" className="w-16 h-16 flex-shrink-0" />
             )}
             <div className="min-w-0">
               <p className="text-[10px] font-mono uppercase tracking-wider text-slate-400">Full Digital Profile</p>
-              <a href={profileUrl} className="text-xs font-mono text-cyan-600 underline break-all">
-                {profileUrl}
+              <a href={shareUrl} className="text-xs font-mono text-cyan-600 underline break-all">
+                {shareUrl}
               </a>
             </div>
-          </div>
+          </div>}
         </div>
 
         {/* --- Hero Banner Card --- */}
@@ -331,8 +330,8 @@ export default function PassportLayout({ profile, projects, certs, references, o
               <VideoEmbed url={profile.media_links?.skill_video_url} label="Skill" />
             </div>
 
-            {/* Physical Attributes */}
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm transition-colors">
+            {/* Physical Attributes — absent from shared passports */}
+            {profile.physical_attributes && <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm transition-colors">
               <h3 className="font-mono text-xs uppercase tracking-wider text-slate-700 dark:text-slate-300 font-bold mb-4">
                 Physical Readiness & Medical
               </h3>
@@ -361,7 +360,7 @@ export default function PassportLayout({ profile, projects, certs, references, o
                   <span className="font-bold text-slate-900 dark:text-white">{profile.physical_attributes?.color_blindness ? 'Yes' : 'Normal Vision'}</span>
                 </div>
               </div>
-            </div>
+            </div>}
           </div>
 
           {/* Right Column (Skills, Qualifications, Work History) */}
@@ -450,15 +449,13 @@ export default function PassportLayout({ profile, projects, certs, references, o
                           </h4>
                         </div>
                         {cert.document_url && (
-                          <a 
-                            href={cert.document_url} 
-                            target="_blank" 
-                            rel="noreferrer" 
+                          <PrivateFileLink
+                            storedUrl={cert.document_url}
                             className="text-xs font-mono text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 mt-3 pt-2 border-t border-slate-200 dark:border-slate-900"
                           >
                             <span>View Document</span>
                             <Download size={11} />
-                          </a>
+                          </PrivateFileLink>
                         )}
                       </div>
                     );

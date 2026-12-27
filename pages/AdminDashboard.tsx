@@ -7,6 +7,7 @@ import { useToast } from '../contexts/ToastContext';
 import { getAllWorkers, getAllEmployers, saveWorkerProfile, saveEmployerProfile, deleteUserAccount, uploadFile } from '../services/db';
 import type { HomepageContent, SiteAssets, Testimonial, FAQ, AboutPageContent, ContactPageContent, CareersPageContent } from '../contexts/SiteContentContext';
 import Spinner from '../components/Spinner';
+import PrivateFileLink from '../components/PrivateFileLink';
 import CompanyPagesManager from '../components/admin/CompanyPagesManager';
 
 
@@ -586,7 +587,7 @@ const FormFileInput: React.FC<{
                         isImage ? (
                             <img src={value} alt={label} className="h-20 w-auto object-cover rounded-xl border border-slate-200" />
                         ) : (
-                            <a href={value} target="_blank" rel="noopener noreferrer" className="text-cyan-600 font-mono text-xs hover:underline">View File</a>
+                            <PrivateFileLink storedUrl={value} className="text-cyan-600 font-mono text-xs hover:underline">View File</PrivateFileLink>
                         )
                     ) : (
                         <p className="text-slate-400 text-xs italic">No file attached</p>
@@ -603,7 +604,7 @@ const FormFileInput: React.FC<{
                 isImage ? (
                     <img src={value} alt={label} className="h-16 w-auto object-cover rounded-lg border border-slate-200 mb-2" />
                 ) : (
-                    <a href={value} target="_blank" rel="noopener noreferrer" className="block text-cyan-600 font-mono text-xs hover:underline mb-2">Current file</a>
+                    <PrivateFileLink storedUrl={value} className="block text-cyan-600 font-mono text-xs hover:underline mb-2">Current file</PrivateFileLink>
                 )
             )}
             <input
