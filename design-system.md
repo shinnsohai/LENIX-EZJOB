@@ -18,7 +18,7 @@ verify by inspecting a class name or a computed style, not a judgment call.
 - `.text-gradient-cyan-blue` — cyan → blue (90deg), the default single-accent headline treatment
 - `.text-gradient-magenta-orange` — magenta → orange (90deg), secondary/alternate emphasis only
 
-**Shared tokens** (shadcn/ui names, defined for light and dark in `index.css`): `background`, `foreground`, `card`, `muted`, `muted-foreground`, `accent`, `primary`, `destructive`, `success`, `border`, `input`, `ring`. New and rebuilt pages use only these (`bg-card`, `text-muted-foreground`…), never raw slate/gray/emerald classes. `primary` is the one accent for buttons, links and selected states; `success` (green) only means "it worked"; `destructive` only means "this removes something" or an error.
+**Shared tokens** (shadcn/ui names, defined for light and dark in `index.css`): `background`, `foreground`, `card`, `muted`, `muted-foreground`, `accent`, `primary`, `destructive`, `success`, `warning`, `border`, `input`, `ring`. New and rebuilt pages use only these (`bg-card`, `text-muted-foreground`…), never raw slate/gray/emerald classes. `primary` is the one accent for buttons, links and selected states; `success` (green) only means "it worked"; `destructive` only means "this removes something" or an error; `warning` only means "needs attention soon", such as a certificate about to expire.
 
 **Glass utilities**: `.lenix-glass` (dark, `rgba(15,23,42,.85)` + 16px blur), `.lenix-glass-light` (light, `rgba(255,255,255,.85)` + 16px blur). Use for elevated panels over imagery/gradients only, not for plain content cards.
 

@@ -38,6 +38,17 @@ export const uploadFile = async (bucket: string, uid: string, file: File): Promi
 const PRIVATE_FILE = /\/storage\/v1\/object\/public\/(worker-cvs|worker-cert-docs)\/([^?#]+)/;
 const FILE_LINK_SECONDS = 300;
 
+const WORKER_FILE = /\/storage\/v1\/object\/public\/(worker-cvs|worker-cert-docs|worker-photos)\/([^?#]+)/;
+
+/** Removes a worker's own uploaded file once nothing refers to it. Best
+ * effort: the record is already updated, so a failure here is only logged. */
+export const deleteWorkerFile = async (storedUrl: string | null | undefined): Promise<void> => {
+    const match = WORKER_FILE.exec(storedUrl ?? '');
+    if (!match) return;
+    const { error } = await supabase.storage.from(match[1]).remove([decodeURIComponent(match[2])]);
+    if (error) console.error('Could not remove the old file:', error);
+};
+
 /**
  * Turns a stored cv_url / document_url into one that opens. Worker files are
  * private (migration 0011), so they need a signed link, which storage only
@@ -60,17 +71,48 @@ export const getFileUrl = async (storedUrl: string): Promise<string> => {
 // Worker profiles
 // ---------------------------------------------------------------------------
 
-export const getWorkerProfile = async (userId: string): Promise<WorkerProfile | null> => {
+/** Null means there is no profile (or it is not yours to see); a failed request
+ * throws. Use this wherever "no profile" leads to creating one. */
+export const fetchWorkerProfile = async (userId: string): Promise<WorkerProfile | null> => {
     const { data, error } = await supabase
         .from('worker_profiles')
         .select('*')
         .eq('user_id', userId)
         .maybeSingle();
-    if (error) {
+    if (error) throw error;
+    return data as WorkerProfile | null;
+};
+
+export const getWorkerProfile = async (userId: string): Promise<WorkerProfile | null> => {
+    try {
+        return await fetchWorkerProfile(userId);
+    } catch (error) {
         console.error('Error getting worker profile:', error);
         return null;
     }
-    return data as WorkerProfile | null;
+};
+
+/** Fails if the worker already has a profile, so it can never overwrite one. */
+export const createWorkerProfile = async (userId: string, fields: Partial<WorkerProfile>): Promise<WorkerProfile> => {
+    const { data, error } = await supabase
+        .from('worker_profiles')
+        .insert({ ...fields, user_id: userId })
+        .select('*')
+        .single();
+    if (error) throw error;
+    return data as WorkerProfile;
+};
+
+/** Changes only the given fields. */
+export const updateWorkerProfile = async (userId: string, fields: Partial<WorkerProfile>): Promise<void> => {
+    // .single() turns "no row was updated" into an error instead of a silent success.
+    const { error } = await supabase
+        .from('worker_profiles')
+        .update(fields)
+        .eq('user_id', userId)
+        .select('id')
+        .single();
+    if (error) throw error;
 };
 
 export const saveWorkerProfile = async (profile: WorkerProfile): Promise<void> => {

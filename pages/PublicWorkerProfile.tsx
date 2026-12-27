@@ -1,14 +1,22 @@
-
-import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { getWorkerProfile, getWorkerProjects, getWorkerCertifications, getWorkerReferences, getSharedPassport } from '../services/db';
-import { useAuth } from '../contexts/AuthContext';
-import { UserRole } from '../types';
-import { migrateLegacySkills } from '../utils/workerSkills';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, FileText } from 'lucide-react';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { AuthCard } from '../components/FormField';
 import PassportLayout from '../components/profile/PassportLayout';
+import { ShareButtons } from '../components/profile/SharePassport';
+import PrivateFileLink from '../components/PrivateFileLink';
 import Spinner from '../components/Spinner';
-import { ArrowLeft } from 'lucide-react';
-import type { WorkerProfile, Project, Certification, Reference } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { fetchWorkerProfile, getSharedPassport, getWorkerCertifications, getWorkerProjects } from '../services/db';
+import { UserRole, type Certification, type Project, type WorkerProfile } from '../types';
+import { migrateLegacySkills } from '../utils/workerSkills';
+
+interface Passport {
+    profile: WorkerProfile;
+    projects: Project[];
+    certs: Certification[];
+}
 
 /**
  * A worker's Skill Passport. /passport/:token is the link the worker shares
@@ -19,102 +27,71 @@ export default function PublicWorkerProfile() {
     const { id, token } = useParams<{ id?: string; token?: string }>();
     const navigate = useNavigate();
     const { user } = useAuth();
-    const [profile, setProfile] = useState<WorkerProfile | null>(null);
-    const [projects, setProjects] = useState<Project[]>([]);
-    const [certs, setCerts] = useState<Certification[]>([]);
-    const [references, setReferences] = useState<Reference[]>([]);
+    const [passport, setPassport] = useState<Passport | null>(null);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
+    const [failed, setFailed] = useState(false);
 
-    const loadData = useCallback(async () => {
+    const load = useCallback(async () => {
         setLoading(true);
-        setError('');
+        setFailed(false);
+        setPassport(null);
         try {
             if (token) {
                 const shared = await getSharedPassport(token);
-                if (shared) {
-                    setProfile({ ...shared.profile, skills: migrateLegacySkills(shared.profile) });
-                    setProjects(shared.projects);
-                    setCerts(shared.certifications);
-                } else {
-                    setError('This link is no longer active. Ask the worker for a new one.');
+                if (shared) setPassport({ profile: shared.profile, projects: shared.projects, certs: shared.certifications });
+            } else if (id) {
+                const profile = await fetchWorkerProfile(id);
+                if (profile) {
+                    const [projects, certs] = await Promise.all([getWorkerProjects(profile.id), getWorkerCertifications(profile.id)]);
+                    setPassport({ profile, projects, certs });
                 }
-                return;
             }
-            if (!id) return;
-            const profileData = await getWorkerProfile(id);
-            if (profileData) {
-                const loadedSkills = migrateLegacySkills(profileData);
-
-                setProfile({
-                    ...profileData,
-                    skills: loadedSkills,
-                    physical_attributes: { ...profileData.physical_attributes },
-                    media_links: { ...profileData.media_links },
-                    trade_specifics: profileData.trade_specifics || {}
-                });
-
-                // Each sub-resource is fetched independently so a failure in
-                // one (e.g. a transient permissions/network hiccup) doesn't
-                // blank out the whole profile — the passport still renders
-                // with whatever loaded successfully.
-                try {
-                    setProjects(await getWorkerProjects(profileData.id));
-                } catch (e) {
-                    console.warn("Could not load projects:", e);
-                }
-                try {
-                    setCerts(await getWorkerCertifications(profileData.id));
-                } catch (e) {
-                    console.warn("Could not load certifications:", e);
-                }
-                try {
-                    setReferences(await getWorkerReferences(profileData.id));
-                } catch (e) {
-                    console.warn("Could not load references:", e);
-                }
-            } else {
-                setError('This Skill Passport is private. Ask the worker for their share link.');
-            }
-        } catch (e) {
-            console.error("Error loading public profile:", e);
-            setError('Failed to load profile.');
+        } catch (error) {
+            console.error('Could not load the Skill Passport:', error);
+            setFailed(true);
         } finally {
             setLoading(false);
         }
     }, [id, token]);
 
-    useEffect(() => {
-        loadData();
-    }, [loadData]);
+    useEffect(() => { load(); }, [load]);
 
-    if (loading) return <div className="flex justify-center items-center min-h-screen"><Spinner size="lg" /></div>;
-    if (error || !profile) return <div className="text-center py-20 text-slate-500">{error || 'Profile not found'}</div>;
+    if (loading) return <div className="flex min-h-[70vh] items-center justify-center"><Spinner size="lg" /></div>;
+    if (failed) {
+        return (
+            <AuthCard title="We couldn't load this Skill Passport" text="Check your connection and try again.">
+                <Button size="lg" className="mt-6 w-full" onClick={load}>Try again</Button>
+            </AuthCard>
+        );
+    }
+    if (!passport) {
+        return token
+            ? <AuthCard title="This link is no longer active" text="Ask the worker for a new one." />
+            : <AuthCard title="This Skill Passport is private" text="Ask the worker for their share link." />;
+    }
 
+    const { profile } = passport;
     return (
-        <div>
-            {/* Back Button - Only for Employers */}
-            {user && user.role === UserRole.EMPLOYER && (
-                <div className="bg-slate-900 border-b border-slate-700">
-                    <div className="max-w-7xl mx-auto px-4 py-4">
-                        <button
-                            onClick={() => navigate(-1)}
-                            className="flex items-center gap-2 text-slate-300 hover:text-white transition-colors"
-                        >
-                            <ArrowLeft size={20} />
-                            <span>Back to Dashboard</span>
-                        </button>
+        <>
+            {user?.role === UserRole.EMPLOYER && (
+                <div data-print-hide className="border-b bg-card">
+                    <div className="mx-auto max-w-5xl px-2 py-2 sm:px-4">
+                        <Button variant="ghost" onClick={() => navigate(-1)}><ArrowLeft aria-hidden="true" /> Back</Button>
                     </div>
                 </div>
             )}
-
             <PassportLayout
-                profile={profile}
-                projects={projects}
-                certs={certs}
-                references={references}
+                {...passport}
+                profile={{ ...profile, skills: migrateLegacySkills(profile) }}
                 shareUrl={token ? window.location.href : null}
+                actions={token
+                    ? <div className="basis-full sm:basis-auto"><ShareButtons url={window.location.href} name={profile.full_name} /></div>
+                    : profile.cv_url && (
+                        <PrivateFileLink storedUrl={profile.cv_url} className={buttonVariants({ className: 'flex-1 sm:flex-none' })}>
+                            <FileText aria-hidden="true" /> View CV
+                        </PrivateFileLink>
+                    )}
             />
-        </div>
+        </>
     );
 }

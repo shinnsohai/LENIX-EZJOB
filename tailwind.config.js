@@ -28,6 +28,7 @@ export default {
                 accent: { DEFAULT: token('accent'), foreground: token('accent-foreground') },
                 destructive: { DEFAULT: token('destructive'), foreground: token('destructive-foreground') },
                 success: { DEFAULT: token('success'), foreground: token('success-foreground') },
+                warning: token('warning'),
                 border: token('border'),
                 input: token('input'),
                 ring: token('ring'),

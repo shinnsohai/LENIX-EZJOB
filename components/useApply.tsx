@@ -7,10 +7,18 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useAuth } from '../contexts/AuthContext';
 import { useLocale } from '../contexts/LocaleContext';
 import { useToast } from '../contexts/ToastContext';
-import { createApplication } from '../services/db';
-import { UserRole, type Job } from '../types';
+import { createApplication, fetchWorkerProfile } from '../services/db';
+import { UserRole, type Job, type WorkerProfile } from '../types';
 import { cn } from '../utils/cn';
 import { localizeJob } from '../utils/jobText';
+import QuickProfileForm from './profile/QuickProfileForm';
+
+/** A worker who has no trade on record yet fills in the quick profile first. */
+interface PendingProfile {
+    userId: string;
+    existing: WorkerProfile | null;
+    resolve: (saved: boolean) => void;
+}
 
 interface Pending {
     job: Job;
@@ -69,6 +77,7 @@ export const useApply = (onApplied: (job: Job) => void) => {
     const { showToast } = useToast();
     const navigate = useNavigate();
     const [pending, setPending] = useState<Pending | null>(null);
+    const [pendingProfile, setPendingProfile] = useState<PendingProfile | null>(null);
     const [applyingId, setApplyingId] = useState<string | null>(null);
 
     const confirmQuestions = useCallback((job: Job, viaWhatsApp: boolean): Promise<boolean> => {
@@ -86,10 +95,14 @@ export const useApply = (onApplied: (job: Job) => void) => {
             showToast(t('jobSearch.notifyEmployerCannotApply'), 'error');
             return false;
         }
-        if (!(await confirmQuestions(job, false))) return false;
-
         setApplyingId(job.id);
         try {
+            const profile = await fetchWorkerProfile(user.id);
+            if (!profile?.trade_or_skill) {
+                const saved = await new Promise<boolean>(resolve => setPendingProfile({ userId: user.id, existing: profile, resolve }));
+                if (!saved) return false;
+            }
+            if (!(await confirmQuestions(job, false))) return false;
             await createApplication(job, user.id);
             onApplied(job);
             return true;
@@ -106,7 +119,22 @@ export const useApply = (onApplied: (job: Job) => void) => {
         if (await confirmQuestions(job, true)) window.open(href, '_blank', 'noopener');
     };
 
-    const applyDialog = pending && (
+    const closeProfile = (saved: boolean) => {
+        setPendingProfile(null);
+        pendingProfile?.resolve(saved);
+    };
+
+    const applyDialog = pendingProfile ? (
+        <Dialog open onOpenChange={open => { if (!open) closeProfile(false); }}>
+            <DialogContent closeLabel={t('common.close')} onInteractOutside={e => e.preventDefault()}>
+                <DialogHeader>
+                    <DialogTitle>{t('quickProfile.title')}</DialogTitle>
+                    <DialogDescription>{t('quickProfile.text')}</DialogDescription>
+                </DialogHeader>
+                <QuickProfileForm userId={pendingProfile.userId} existing={pendingProfile.existing} onSaved={() => closeProfile(true)} />
+            </DialogContent>
+        </Dialog>
+    ) : pending && (
         <QuestionsDialog
             pending={pending}
             onClose={confirmed => {

@@ -1,6 +1,8 @@
 import React from 'react';
+import { Check } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { cn } from '@/utils/cn';
 
 /** A labelled text input. */
 export const FormField: React.FC<{ id: string; label: string; hint?: string } & React.ComponentProps<'input'>> = ({ id, label, hint, ...input }) => (
@@ -25,3 +27,23 @@ export const AuthCard: React.FC<{ title: string; text?: string; children?: React
         </div>
     </div>
 );
+
+/** A tappable on/off choice. */
+export const Chip: React.FC<{ on: boolean; onClick: () => void; children: React.ReactNode }> = ({ on, onClick, children }) => (
+    <button
+        type="button"
+        aria-pressed={on}
+        onClick={onClick}
+        className={cn(
+            'inline-flex min-h-[2.75rem] items-center gap-1.5 rounded-full border px-4 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
+            on ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background text-foreground hover:bg-accent'
+        )}
+    >
+        {on && <Check size={16} className="shrink-0" aria-hidden="true" />}
+        {children}
+    </button>
+);
+
+/** Whole years from a text box, or null if it isn't a sensible number. */
+export const parseYears = (text: string): number | null =>
+    /^\d{1,2}$/.test(text.trim()) && Number(text) <= 60 ? Number(text) : null;

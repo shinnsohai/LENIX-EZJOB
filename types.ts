@@ -40,6 +40,9 @@ export interface TradeSpecifics {
 }
 
 export interface WorkerHistory {
+    /** One of WORK_PASSES. Kept here because `history` is left out of shared
+     * passports and employer search. Never a pass or FIN number. */
+    work_pass?: string;
     ex_singapore?: boolean;
     last_drawn_salary?: number;
     total_experience?: number;
@@ -50,14 +53,14 @@ export interface Project {
     project_name: string;
     role: string;
     year_start: number;
-    year_end: number;
+    year_end: number | null; // null while still working there
     description?: string;
 }
 
 export interface Certification {
     id?: string;
     cert_name: string;
-    expiry_date: string;
+    expiry_date: string | null; // null when it doesn't expire
     document_url?: string;
 }
 

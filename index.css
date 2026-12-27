@@ -25,6 +25,7 @@
         --destructive-foreground: 0 0% 100%;
         --success: 163 94% 24%;
         --success-foreground: 0 0% 100%;
+        --warning: 26 90% 37%;
         --border: 214 32% 91%;
         --input: 215 18% 57%;
         --ring: 192 91% 36%;
@@ -49,6 +50,7 @@
         --destructive-foreground: 229 84% 5%;
         --success: 158 64% 52%;
         --success-foreground: 229 84% 5%;
+        --warning: 43 96% 56%;
         --border: 217 33% 20%;
         --input: 215 16% 47%;
         --ring: 188 86% 53%;
@@ -607,7 +609,7 @@
        individual dark:/gradient/accent Tailwind class. */
     #passport-print-root,
     #passport-print-root * {
-        background: #ffffff !important;
+        background: transparent !important;
         background-image: none !important;
         color: #0f172a !important;
         box-shadow: none !important;
@@ -638,13 +640,12 @@
     }
 
     /* Stack the two-column layout into one column for a normal page width. */
-    .grid {
+    div.grid {
         display: block !important;
     }
 
-    .lg\:col-span-4, .lg\:col-span-8 {
-        width: 100% !important;
-        margin-bottom: 16px;
+    div.grid > * + * {
+        margin-top: 16px;
     }
 
     img {
