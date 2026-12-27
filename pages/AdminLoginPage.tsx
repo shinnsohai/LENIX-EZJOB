@@ -109,6 +109,9 @@ const AdminLoginPage: React.FC = () => {
                                     placeholder="••••••••"
                                 />
                             </div>
+                            <Link to="/forgot-password" className="mt-2 block text-right text-cyan-700 dark:text-cyan-400 font-bold hover:underline">
+                                Forgot password?
+                            </Link>
                         </div>
 
                         {error && (

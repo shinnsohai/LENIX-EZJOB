@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSiteContent } from '../contexts/SiteContentContext';
 import { UserRole } from '../types';
+import { MIN_PASSWORD_LENGTH } from '../utils/password';
 import { User, Lock, UserCheck, Briefcase, MailCheck } from 'lucide-react';
 
 interface AuthPageProps {
@@ -82,8 +83,8 @@ const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
             return;
         }
 
-        if (password.length < 3) {
-            setError('Password must be at least 3 characters long.');
+        if (isRegister && password.length < MIN_PASSWORD_LENGTH) {
+            setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`);
             setIsLoading(false);
             return;
         }
@@ -256,6 +257,11 @@ const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                                     placeholder="••••••••"
                                 />
                             </div>
+                            {!isRegister && (
+                                <Link to="/forgot-password" className="mt-2 block text-right text-cyan-700 dark:text-cyan-400 font-bold hover:underline">
+                                    Forgot password?
+                                </Link>
+                            )}
                         </div>
 
                         {error && (

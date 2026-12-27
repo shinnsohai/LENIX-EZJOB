@@ -37,6 +37,8 @@ const AppliedJobsPage = lazy(() => import('./pages/AppliedJobsPage'));
 const JobDetailPage = lazy(() => import('./pages/JobDetailPage'));
 const CompanyProfilePage = lazy(() => import('./pages/CompanyProfilePage'));
 const CompaniesPage = lazy(() => import('./pages/CompaniesPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/PasswordResetPage').then(m => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('./pages/PasswordResetPage').then(m => ({ default: m.ResetPasswordPage })));
 const PublicWorkerProfile = lazy(() => import('./pages/PublicWorkerProfile'));
 
 const RouteFallback: React.FC = () => {
@@ -95,6 +97,8 @@ function App() {
                                         <Route path="/" element={<HomePage />} />
                                         <Route path="/login" element={<AuthPage mode="login" />} />
                                         <Route path="/register" element={<AuthPage mode="register" />} />
+                                        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                                        <Route path="/reset-password" element={<ResetPasswordPage />} />
                                         <Route path="/jobs" element={<JobSearchPage />} />
                                         <Route path="/jobs/:id" element={<JobDetailPage />} />
                                         <Route path="/employer/profile/:id" element={<CompanyProfilePage />} />

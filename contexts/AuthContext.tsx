@@ -223,6 +223,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
     };
 
+    const requestPasswordReset = async (email: string) => {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+            redirectTo: `${window.location.origin}/reset-password`,
+        });
+        if (error) throw error;
+    };
+
+    const updatePassword = async (password: string) => {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+        // Someone resetting a password may be locking out an intruder.
+        const { error: signOutError } = await supabase.auth.signOut({ scope: 'others' });
+        if (signOutError) console.error('Could not sign out other devices:', signOutError);
+    };
+
     const logout = async () => {
         const { error } = await supabase.auth.signOut();
         if (error) {
@@ -232,7 +247,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     return (
-        <AuthContext.Provider value={{ user, loading, login, register, logout, signInWithGoogle }}>
+        <AuthContext.Provider value={{ user, loading, login, register, logout, signInWithGoogle, requestPasswordReset, updatePassword }}>
             {!loading && children}
         </AuthContext.Provider>
     );
